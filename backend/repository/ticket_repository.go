@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"escalator/entity"
 	"escalator/port"
@@ -122,90 +121,34 @@ func (r *ticketRepository) FindByID(ctx context.Context, id string) (entity.Tick
 
 //対応中のチケットを完了にし担当者を待機中に戻す
 func (r *ticketRepository) Close(ctx context.Context, id, comment string, closedAt time.Time) (entity.Ticket, error) {
-	var closed entity.Ticket
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row ticketRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return rule.ErrTicketNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if row.Status != string(entity.TicketInProgress) {
-			return rule.ErrNotInProgress
-		}
-		result := tx.Model(&ticketRow{}).Where("id = ? AND status = ?", id, string(entity.TicketInProgress)).Updates(map[string]any{
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
+		row, err := leaveInProgress(tx, id, map[string]any{
 			"status":        string(entity.TicketClosed),
 			"closed_at":     closedAt,
 			"close_comment": comment,
 		})
-		if result.Error != nil {
-			return result.Error
+		if err != nil {
+			return entity.Ticket{}, err
 		}
-		if result.RowsAffected == 0 {
-			return rule.ErrNotInProgress
-		}
-		if row.AssigneeID != "" {
-			if err := setAgentAvailable(tx, row.AssigneeID); err != nil {
-				return err
-			}
-		}
-		if err := tx.First(&row, "id = ?", id).Error; err != nil {
-			return err
-		}
-		closed = toTicket(row)
-		return nil
+		return toTicket(row), nil
 	})
-	if err != nil {
-		return entity.Ticket{}, err
-	}
-	return closed, nil
 }
 
 //対応中を待ちに戻し、担当者を待機中にする
 func (r *ticketRepository) Release(ctx context.Context, id string, score int, now time.Time) (entity.Ticket, error) {
-	var released entity.Ticket
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row ticketRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return rule.ErrTicketNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if row.Status != string(entity.TicketInProgress) {
-			return rule.ErrNotInProgress
-		}
-		result := tx.Model(&ticketRow{}).Where("id = ? AND status = ?", id, string(entity.TicketInProgress)).Updates(map[string]any{
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
+		row, err := leaveInProgress(tx, id, map[string]any{
 			"status":         string(entity.TicketOpen),
 			"assignee_id":    "",
 			"claimed_at":     nil,
 			"priority_score": score,
 			"updated_at":     now,
 		})
-		if result.Error != nil {
-			return result.Error
+		if err != nil {
+			return entity.Ticket{}, err
 		}
-		if result.RowsAffected == 0 {
-			return rule.ErrNotInProgress
-		}
-		if row.AssigneeID != "" {
-			if err := setAgentAvailable(tx, row.AssigneeID); err != nil {
-				return err
-			}
-		}
-		if err := tx.First(&row, "id = ?", id).Error; err != nil {
-			return err
-		}
-		released = toTicket(row)
-		return nil
+		return toTicket(row), nil
 	})
-	if err != nil {
-		return entity.Ticket{}, err
-	}
-	return released, nil
 }
 
 func setAgentAvailable(tx *gorm.DB, agentID string) error {
@@ -221,21 +164,16 @@ func setAgentAvailable(tx *gorm.DB, agentID string) error {
 
 //緊急度と点数を保存し、変更の履歴を残す
 func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severity, score int, reason, changedBy string, now time.Time) (entity.Ticket, error) {
-	var updated entity.Ticket
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row ticketRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return rule.ErrTicketNotFound
-		}
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
+		row, err := lockTicket(tx, id)
 		if err != nil {
-			return err
+			return entity.Ticket{}, err
 		}
 		if row.Status == string(entity.TicketClosed) {
-			return rule.ErrSeverityClosed
+			return entity.Ticket{}, rule.ErrSeverityClosed
 		}
 		if severity == row.Severity {
-			return rule.ErrSeveritySame
+			return entity.Ticket{}, rule.ErrSeveritySame
 		}
 		result := tx.Model(&ticketRow{}).Where("id = ? AND status <> ?", id, string(entity.TicketClosed)).Updates(map[string]any{
 			"severity":       severity,
@@ -243,10 +181,10 @@ func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severi
 			"updated_at":     now,
 		})
 		if result.Error != nil {
-			return result.Error
+			return entity.Ticket{}, result.Error
 		}
 		if result.RowsAffected == 0 {
-			return rule.ErrSeverityClosed
+			return entity.Ticket{}, rule.ErrSeverityClosed
 		}
 		history := severityHistoryRow{
 			ID:           uuid.NewString(),
@@ -258,18 +196,13 @@ func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severi
 			CreatedAt:    now,
 		}
 		if err := tx.Create(&history).Error; err != nil {
-			return err
+			return entity.Ticket{}, err
 		}
 		if err := tx.First(&row, "id = ?", id).Error; err != nil {
-			return err
+			return entity.Ticket{}, err
 		}
-		updated = toTicket(row)
-		return nil
+		return toTicket(row), nil
 	})
-	if err != nil {
-		return entity.Ticket{}, err
-	}
-	return updated, nil
 }
 
 //対応待ちの点数だけを保存する対応中や完了は変えない
@@ -371,18 +304,13 @@ func (r *ticketRepository) ListSeverityChanges(ctx context.Context, ticketID str
 
 //対応メモを保存する完了したチケットには書かない
 func (r *ticketRepository) AddWorkNote(ctx context.Context, ticketID, userID, body string, createdAt time.Time) (entity.WorkNote, error) {
-	var saved entity.WorkNote
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row ticketRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", ticketID).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return rule.ErrTicketNotFound
-		}
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.WorkNote, error) {
+		row, err := lockTicket(tx, ticketID)
 		if err != nil {
-			return err
+			return entity.WorkNote{}, err
 		}
 		if row.Status == string(entity.TicketClosed) {
-			return rule.ErrWorkNoteClosed
+			return entity.WorkNote{}, rule.ErrWorkNoteClosed
 		}
 		note := workNoteRow{
 			ID:        uuid.NewString(),
@@ -393,24 +321,19 @@ func (r *ticketRepository) AddWorkNote(ctx context.Context, ticketID, userID, bo
 			CreatedAt: createdAt,
 		}
 		if err := tx.Create(&note).Error; err != nil {
-			return err
+			return entity.WorkNote{}, err
 		}
 		if err := tx.Model(&ticketRow{}).Where("id = ?", ticketID).Update("updated_at", createdAt).Error; err != nil {
-			return err
+			return entity.WorkNote{}, err
 		}
-		saved = entity.WorkNote{
+		return entity.WorkNote{
 			ID:        note.ID,
 			TicketID:  note.TicketID,
 			UserID:    note.UserID,
 			Body:      note.Body,
 			CreatedAt: note.CreatedAt,
-		}
-		return nil
+		}, nil
 	})
-	if err != nil {
-		return entity.WorkNote{}, err
-	}
-	return saved, nil
 }
 
 //対応メモを書いた順で返す

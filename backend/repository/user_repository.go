@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"escalator/entity"
@@ -49,8 +48,7 @@ func (r *userRepository) Save(ctx context.Context, user entity.User) (entity.Use
 	}
 	row := userToRow(user)
 	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isUniqueViolation(err) {
 			return entity.User{}, rule.ErrEmailTaken
 		}
 		return entity.User{}, err
@@ -63,26 +61,25 @@ func (r *userRepository) SaveAgent(ctx context.Context, user entity.User) (entit
 	if user.ID == "" {
 		user.ID = uuid.NewString()
 	}
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	saved, err := inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.User, error) {
 		row := userToRow(user)
 		if err := tx.Create(&row).Error; err != nil {
-			return err
+			return entity.User{}, err
 		}
 		status := agentStatusRow{
 			UserID:    user.ID,
 			Status:    string(entity.AgentAvailable),
 			UpdatedAt: time.Now(),
 		}
-		return tx.Create(&status).Error
-	})
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return entity.User{}, rule.ErrEmailTaken
+		if err := tx.Create(&status).Error; err != nil {
+			return entity.User{}, err
 		}
-		return entity.User{}, err
+		return user, nil
+	})
+	if isUniqueViolation(err) {
+		return entity.User{}, rule.ErrEmailTaken
 	}
-	return user, nil
+	return saved, err
 }
 
 func (r *userRepository) FindByID(ctx context.Context, id string) (entity.User, error) {
@@ -153,7 +150,7 @@ func (r *userRepository) UpdateStatus(ctx context.Context, user entity.User) err
 
 //役割と所属顧客と認証の版を保存し、担当者には稼働を作り、申請者にしたときは稼働を消す
 func (r *userRepository) UpdateRole(ctx context.Context, user entity.User) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return inTx(r.db, ctx, func(tx *gorm.DB) error {
 		result := tx.Model(&userRow{}).Where("id = ?", user.ID).Updates(map[string]any{
 			"role":         string(user.Role),
 			"customer_id":  user.CustomerID,
@@ -177,7 +174,7 @@ func (r *userRepository) UpdateRole(ctx context.Context, user entity.User) error
 
 //利用者を削除済みにし、メールアドレスと認証の版を保存し、稼働の記録を消す
 func (r *userRepository) MarkDeleted(ctx context.Context, user entity.User) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return inTx(r.db, ctx, func(tx *gorm.DB) error {
 		result := tx.Model(&userRow{}).Where("id = ? AND status = ?", user.ID, string(entity.StatusSuspended)).Updates(map[string]any{
 			"email":        user.Email,
 			"status":       string(user.Status),

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -59,8 +58,7 @@ func (r *demoRepository) Start(ctx context.Context, run entity.DemoRun) (entity.
 		StartedAt:    run.StartedAt,
 	}
 	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isUniqueViolation(err) {
 			return entity.DemoRun{}, rule.ErrDemoRunning
 		}
 		return entity.DemoRun{}, err
@@ -70,21 +68,20 @@ func (r *demoRepository) Start(ctx context.Context, run entity.DemoRun) (entity.
 
 //作った件数を1つ増やす実行中でなければ増やさない
 func (r *demoRepository) AddGenerated(ctx context.Context, id string) (entity.DemoRun, error) {
-	var row demoRunRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.DemoRun, error) {
+		var row demoRunRow
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error; err != nil {
-			return err
+			return entity.DemoRun{}, err
 		}
 		if row.Status != entity.DemoRunning {
-			return rule.ErrDemoNotRunning
+			return entity.DemoRun{}, rule.ErrDemoNotRunning
 		}
 		row.GeneratedCount++
-		return tx.Model(&demoRunRow{}).Where("id = ?", id).Update("generated_count", row.GeneratedCount).Error
+		if err := tx.Model(&demoRunRow{}).Where("id = ?", id).Update("generated_count", row.GeneratedCount).Error; err != nil {
+			return entity.DemoRun{}, err
+		}
+		return demoFromRow(row), nil
 	})
-	if err != nil {
-		return entity.DemoRun{}, err
-	}
-	return demoFromRow(row), nil
 }
 
 //実行中のデモを完了か停止にするすでに止まっていれば変えない
@@ -107,26 +104,25 @@ func (r *demoRepository) Finish(ctx context.Context, id, status string, at time.
 
 //実行中のデモを止める実行中が無ければエラーにする
 func (r *demoRepository) StopRunning(ctx context.Context, at time.Time) (entity.DemoRun, error) {
-	var row demoRunRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.DemoRun, error) {
+		var row demoRunRow
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("status = ?", entity.DemoRunning).First(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return rule.ErrDemoNotRunning
+			return entity.DemoRun{}, rule.ErrDemoNotRunning
 		}
 		if err != nil {
-			return err
+			return entity.DemoRun{}, err
 		}
 		row.Status = entity.DemoStopped
 		row.StoppedAt = &at
-		return tx.Model(&demoRunRow{}).Where("id = ?", row.ID).Updates(map[string]any{
+		if err := tx.Model(&demoRunRow{}).Where("id = ?", row.ID).Updates(map[string]any{
 			"status":     entity.DemoStopped,
 			"stopped_at": at,
-		}).Error
+		}).Error; err != nil {
+			return entity.DemoRun{}, err
+		}
+		return demoFromRow(row), nil
 	})
-	if err != nil {
-		return entity.DemoRun{}, err
-	}
-	return demoFromRow(row), nil
 }
 
 //起動時に、途中で残った実行中を停止にする

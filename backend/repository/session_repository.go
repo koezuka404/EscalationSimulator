@@ -73,7 +73,7 @@ func (r *sessionRepository) FindUserIDByHash(ctx context.Context, tokenHash stri
 func (r *sessionRepository) Rotate(ctx context.Context, oldHash string, next entity.Session, now time.Time) (string, bool, error) {
 	var userID string
 	var reused bool
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := inTx(r.db, ctx, func(tx *gorm.DB) error {
 		var row sessionRow
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ?", oldHash).First(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -23,11 +23,11 @@ func NewAgentStatusRepository(db *gorm.DB) port.AgentStatusRepository {
 
 //担当者を待機中にする対応中のチケットがあるときは変えない
 func (r *agentStatusRepository) GoAvailable(ctx context.Context, agentID string, now time.Time) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return inTx(r.db, ctx, func(tx *gorm.DB) error {
 		if err := ensureAgentAvailable(tx, agentID); err != nil {
 			return err
 		}
-		if err := lockAgentStatus(tx, agentID); err != nil {
+		if _, err := lockAgentStatus(tx, agentID); err != nil {
 			return err
 		}
 		var working int64
@@ -44,14 +44,14 @@ func (r *agentStatusRepository) GoAvailable(ctx context.Context, agentID string,
 
 //担当者を離席にし、対応中のチケットを待ちに戻す
 func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, now time.Time, scoreOf func(entity.Ticket) (int, error)) ([]entity.Ticket, error) {
-	var released []entity.Ticket
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	released, err := inTxResult(r.db, ctx, func(tx *gorm.DB) ([]entity.Ticket, error) {
 		if err := ensureAgentAvailable(tx, agentID); err != nil {
-			return err
+			return nil, err
 		}
-		if err := lockAgentStatus(tx, agentID); err != nil {
-			return err
+		if _, err := lockAgentStatus(tx, agentID); err != nil {
+			return nil, err
 		}
+		var released []entity.Ticket
 		for {
 			var row ticketRow
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -61,11 +61,11 @@ func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, n
 				break
 			}
 			if err != nil {
-				return err
+				return nil, err
 			}
 			score, err := scoreOf(toTicket(row))
 			if err != nil {
-				return err
+				return nil, err
 			}
 			result := tx.Model(&ticketRow{}).Where("id = ? AND status = ?", row.ID, string(entity.TicketInProgress)).Updates(map[string]any{
 				"status":         string(entity.TicketOpen),
@@ -75,17 +75,20 @@ func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, n
 				"updated_at":     now,
 			})
 			if result.Error != nil {
-				return result.Error
+				return nil, result.Error
 			}
 			if result.RowsAffected == 0 {
 				continue
 			}
 			if err := tx.First(&row, "id = ?", row.ID).Error; err != nil {
-				return err
+				return nil, err
 			}
 			released = append(released, toTicket(row))
 		}
-		return setAgentStatus(tx, agentID, entity.AgentOffline, now)
+		if err := setAgentStatus(tx, agentID, entity.AgentOffline, now); err != nil {
+			return nil, err
+		}
+		return released, nil
 	})
 	if err != nil {
 		return nil, err
@@ -109,9 +112,10 @@ func (r *agentStatusRepository) List(ctx context.Context) ([]port.AgentStatusVie
 	return statuses, nil
 }
 
-func lockAgentStatus(tx *gorm.DB, agentID string) error {
+func lockAgentStatus(tx *gorm.DB, agentID string) (agentStatusRow, error) {
 	var status agentStatusRow
-	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&status, "user_id = ?", agentID).Error
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&status, "user_id = ?", agentID).Error
+	return status, err
 }
 
 func setAgentStatus(tx *gorm.DB, agentID string, status entity.AgentAvailability, now time.Time) error {

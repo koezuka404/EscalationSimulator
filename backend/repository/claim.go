@@ -35,35 +35,33 @@ func MigrateAgentStatuses(db *gorm.DB) error {
 
 //待機中の担当者に点数がいちばん高い対応待ちを渡す
 func (r *claimRepository) ClaimNext(ctx context.Context, agentID string, queue port.TicketQueue, overdue func(createdAt time.Time, slaMinutes int, now time.Time) bool) (entity.Ticket, error) {
-	var claimed entity.Ticket
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
 		if err := ensureAgentAvailable(tx, agentID); err != nil {
-			return err
+			return entity.Ticket{}, err
 		}
-		var status agentStatusRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&status, "user_id = ?", agentID).Error
+		status, err := lockAgentStatus(tx, agentID)
 		if err != nil {
-			return err
+			return entity.Ticket{}, err
 		}
 		if status.Status != string(entity.AgentAvailable) {
-			return rule.ErrNotWaiting
+			return entity.Ticket{}, rule.ErrNotWaiting
 		}
 		var working int64
 		err = tx.Model(&ticketRow{}).Where("assignee_id = ? AND status = ?", agentID, string(entity.TicketInProgress)).Count(&working).Error
 		if err != nil {
-			return err
+			return entity.Ticket{}, err
 		}
 		if working > 0 {
-			return rule.ErrAgentBusy
+			return entity.Ticket{}, rule.ErrAgentBusy
 		}
 		now := time.Now()
 		for attempt := 0; attempt < 3; attempt++ {
 			id, score, ok, err := popTicket(ctx, queue)
 			if err != nil {
-				return rule.ErrQueueUnavailable
+				return entity.Ticket{}, rule.ErrQueueUnavailable
 			}
 			if !ok {
-				return rule.ErrQueueEmpty
+				return entity.Ticket{}, rule.ErrQueueEmpty
 			}
 			result := tx.Model(&ticketRow{}).Where("id = ? AND status = ?", id, string(entity.TicketOpen)).Updates(map[string]any{
 				"status":      string(entity.TicketInProgress),
@@ -72,7 +70,7 @@ func (r *claimRepository) ClaimNext(ctx context.Context, agentID string, queue p
 			})
 			if result.Error != nil {
 				putTicketBack(ctx, queue, id, score)
-				return result.Error
+				return entity.Ticket{}, result.Error
 			}
 			if result.RowsAffected == 0 {
 				continue
@@ -80,30 +78,25 @@ func (r *claimRepository) ClaimNext(ctx context.Context, agentID string, queue p
 			err = tx.Model(&agentStatusRow{}).Where("user_id = ?", agentID).Update("status", string(entity.AgentBusy)).Error
 			if err != nil {
 				putTicketBack(ctx, queue, id, score)
-				return err
+				return entity.Ticket{}, err
 			}
 			var row ticketRow
 			if err := tx.First(&row, "id = ?", id).Error; err != nil {
 				putTicketBack(ctx, queue, id, score)
-				return err
+				return entity.Ticket{}, err
 			}
 			if err := stampClaimTimes(tx, row, now, overdue); err != nil {
 				putTicketBack(ctx, queue, id, score)
-				return err
+				return entity.Ticket{}, err
 			}
 			if err := tx.First(&row, "id = ?", id).Error; err != nil {
 				putTicketBack(ctx, queue, id, score)
-				return err
+				return entity.Ticket{}, err
 			}
-			claimed = toTicket(row)
-			return nil
+			return toTicket(row), nil
 		}
-		return rule.ErrQueueMismatch
+		return entity.Ticket{}, rule.ErrQueueMismatch
 	})
-	if err != nil {
-		return entity.Ticket{}, err
-	}
-	return claimed, nil
 }
 
 //初めて担当が付いた時刻を残し、その時点で約束時間を過ぎていれば印を付ける
