@@ -11,7 +11,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type sessionRow struct {
@@ -61,7 +60,7 @@ func (r *sessionRepository) FindUserIDByHash(ctx context.Context, tokenHash stri
 	var row sessionRow
 	err := r.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", rule.ErrInvalidRefresh
+		return "", port.ErrInvalidRefresh
 	}
 	if err != nil {
 		return "", err
@@ -77,7 +76,7 @@ func (r *sessionRepository) Rotate(ctx context.Context, oldHash string, next ent
 		var row sessionRow
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ?", oldHash).First(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return rule.ErrInvalidRefresh
+			return port.ErrInvalidRefresh
 		}
 		if err != nil {
 			return err
@@ -88,7 +87,7 @@ func (r *sessionRepository) Rotate(ctx context.Context, oldHash string, next ent
 			return tx.Model(&sessionRow{}).Where("family_id = ?", row.FamilyID).Update("revoked", true).Error
 		}
 		if !row.ExpiresAt.After(now) {
-			return rule.ErrInvalidRefresh
+			return port.ErrInvalidRefresh
 		}
 		if err := tx.Model(&sessionRow{}).Where("id = ?", row.ID).Update("revoked", true).Error; err != nil {
 			return err

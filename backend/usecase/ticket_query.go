@@ -6,21 +6,12 @@ import (
 	"time"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/port"
 	"escalator/rule"
 )
 
-type MyTicket struct {
-	ID               string
-	Title            string
-	Severity         int
-	Status           entity.TicketStatus
-	CreatedAt        time.Time
-	RemainingMinutes int
-	Overdue          bool
-	OverdueMinutes   int
-	AssigneeName     string
-}
+type MyTicket = output.MyTicket
 
 type ListMyTickets struct {
 	tickets   port.TicketRepository
@@ -37,18 +28,18 @@ func NewListMyTickets(tickets port.TicketRepository, customers port.CustomerRepo
 func (l *ListMyTickets) Execute(ctx context.Context, authorization string) ([]MyTicket, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	if actor.Role != entity.RoleApplicant {
 		return nil, rule.ErrMyTicketsForbidden
 	}
 	tickets, err := l.tickets.ListByCreator(ctx, actor.ID)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	customers, err := l.customers.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	byCustomer := make(map[string]entity.Customer, len(customers))
 	for _, customer := range customers {
@@ -56,7 +47,7 @@ func (l *ListMyTickets) Execute(ctx context.Context, authorization string) ([]My
 	}
 	names, err := l.users.ListNames(ctx, assigneeIDs(tickets))
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	now := time.Now()
 	mine := make([]MyTicket, 0, len(tickets))
@@ -97,29 +88,11 @@ func assigneeIDs(tickets []entity.Ticket) []string {
 	return ids
 }
 
-type SeverityChange struct {
-	FromSeverity  int
-	ToSeverity    int
-	Reason        string
-	ChangedByName string
-	CreatedAt     time.Time
-}
+type SeverityChange = output.SeverityChange
 
-type WorkNote struct {
-	ID         string
-	Body       string
-	AuthorName string
-	CreatedAt  time.Time
-}
+type WorkNote = output.WorkNote
 
-type TicketDetail struct {
-	Ticket          entity.Ticket
-	CustomerName    string
-	Plan            entity.Plan
-	AssigneeName    string
-	WorkNotes       []WorkNote
-	SeverityChanges []SeverityChange
-}
+type TicketDetail = output.TicketDetail
 
 type ShowTicket struct {
 	tickets   port.TicketRepository
@@ -136,30 +109,30 @@ func NewShowTicket(tickets port.TicketRepository, customers port.CustomerReposit
 func (s *ShowTicket) Execute(ctx context.Context, authorization, ticketID string) (TicketDetail, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
-		return TicketDetail{}, err
+		return TicketDetail{}, asRule(err)
 	}
 	ticket, err := s.tickets.FindByID(ctx, ticketID)
 	if err != nil {
-		return TicketDetail{}, err
+		return TicketDetail{}, asRule(err)
 	}
 	if err := rule.CanViewTicket(actor.Role, actor.ID, ticket); err != nil {
-		return TicketDetail{}, err
+		return TicketDetail{}, asRule(err)
 	}
 	customer, err := s.customers.FindByID(ctx, ticket.CustomerID)
-	if err != nil && !errors.Is(err, rule.ErrCustomerNotFound) {
-		return TicketDetail{}, err
+	if err != nil && !errors.Is(err, port.ErrCustomerNotFound) {
+		return TicketDetail{}, asRule(err)
 	}
 	changes, err := s.tickets.ListSeverityChanges(ctx, ticket.ID)
 	if err != nil {
-		return TicketDetail{}, err
+		return TicketDetail{}, asRule(err)
 	}
 	notes, err := s.tickets.ListWorkNotes(ctx, ticket.ID)
 	if err != nil {
-		return TicketDetail{}, err
+		return TicketDetail{}, asRule(err)
 	}
 	names, err := s.users.ListNames(ctx, detailNameIDs(ticket.AssigneeID, changes, notes))
 	if err != nil {
-		return TicketDetail{}, err
+		return TicketDetail{}, asRule(err)
 	}
 	shownNotes := make([]WorkNote, 0, len(notes))
 	for _, note := range notes {
@@ -220,22 +193,7 @@ func detailNameIDs(assigneeID string, changes []entity.SeverityChange, notes []e
 	return ids
 }
 
-type FoundTicket struct {
-	ID               string
-	Title            string
-	Severity         int
-	Status           entity.TicketStatus
-	CustomerID       string
-	CustomerName     string
-	Plan             entity.Plan
-	AssigneeID       string
-	AssigneeName     string
-	PriorityScore    int
-	CreatedAt        time.Time
-	RemainingMinutes int
-	Overdue          bool
-	OverdueMinutes   int
-}
+type FoundTicket = output.FoundTicket
 
 type SearchTickets struct {
 	tickets   port.TicketRepository
@@ -252,7 +210,7 @@ func NewSearchTickets(tickets port.TicketRepository, customers port.CustomerRepo
 func (s *SearchTickets) Execute(ctx context.Context, authorization, status string, severity int, customerID, assigneeID string) ([]FoundTicket, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return nil, rule.ErrForbidden
@@ -261,7 +219,7 @@ func (s *SearchTickets) Execute(ctx context.Context, authorization, status strin
 	if status != "" {
 		parsed, err := rule.ParseTicketStatus(status)
 		if err != nil {
-			return nil, err
+			return nil, asRule(err)
 		}
 		filter.Status = string(parsed)
 	}
@@ -273,11 +231,11 @@ func (s *SearchTickets) Execute(ctx context.Context, authorization, status strin
 	}
 	tickets, err := s.tickets.Search(ctx, filter)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	customers, err := s.customers.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	byCustomer := make(map[string]entity.Customer, len(customers))
 	for _, customer := range customers {
@@ -285,7 +243,7 @@ func (s *SearchTickets) Execute(ctx context.Context, authorization, status strin
 	}
 	names, err := s.users.ListNames(ctx, assigneeIDs(tickets))
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	now := time.Now()
 	found := make([]FoundTicket, 0, len(tickets))

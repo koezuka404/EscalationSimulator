@@ -6,8 +6,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"escalator/output"
 	"escalator/rule"
-	"escalator/usecase"
 )
 
 type QueueAPI struct {
@@ -55,7 +55,7 @@ type waitingTicketJSON struct {
 	CustomerName     string `json:"customer_name"`
 }
 
-func toWaitingTicketJSON(ticket usecase.WaitingTicket) waitingTicketJSON {
+func toWaitingTicketJSON(ticket output.WaitingTicket) waitingTicketJSON {
 	return waitingTicketJSON{
 		Rank:             ticket.Rank,
 		ID:               ticket.ID,

@@ -10,7 +10,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type ticketRow struct {
@@ -111,7 +110,7 @@ func (r *ticketRepository) FindByID(ctx context.Context, id string) (entity.Tick
 	var row ticketRow
 	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return entity.Ticket{}, rule.ErrTicketNotFound
+		return entity.Ticket{}, port.ErrTicketNotFound
 	}
 	if err != nil {
 		return entity.Ticket{}, err
@@ -170,10 +169,10 @@ func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severi
 			return entity.Ticket{}, err
 		}
 		if row.Status == string(entity.TicketClosed) {
-			return entity.Ticket{}, rule.ErrSeverityClosed
+			return entity.Ticket{}, port.ErrSeverityClosed
 		}
 		if severity == row.Severity {
-			return entity.Ticket{}, rule.ErrSeveritySame
+			return entity.Ticket{}, port.ErrSeveritySame
 		}
 		result := tx.Model(&ticketRow{}).Where("id = ? AND status <> ?", id, string(entity.TicketClosed)).Updates(map[string]any{
 			"severity":       severity,
@@ -184,7 +183,7 @@ func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severi
 			return entity.Ticket{}, result.Error
 		}
 		if result.RowsAffected == 0 {
-			return entity.Ticket{}, rule.ErrSeverityClosed
+			return entity.Ticket{}, port.ErrSeverityClosed
 		}
 		history := severityHistoryRow{
 			ID:           uuid.NewString(),
@@ -310,7 +309,7 @@ func (r *ticketRepository) AddWorkNote(ctx context.Context, ticketID, userID, bo
 			return entity.WorkNote{}, err
 		}
 		if row.Status == string(entity.TicketClosed) {
-			return entity.WorkNote{}, rule.ErrWorkNoteClosed
+			return entity.WorkNote{}, port.ErrWorkNoteClosed
 		}
 		note := workNoteRow{
 			ID:        uuid.NewString(),

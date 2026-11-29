@@ -8,19 +8,24 @@ import (
 	"escalator/usecase"
 )
 
+type openScores interface {
+	Rebuild(ctx context.Context) error
+	Execute(ctx context.Context) error
+}
+
 type DashboardSummary interface {
 	Publish(ctx context.Context, notices usecase.Notifier)
 }
 
 type RecalcPriority struct {
-	recalc    *usecase.RecalcOpenScores
+	recalc    openScores
 	dashboard DashboardSummary
 	notices   usecase.Notifier
 	locks     usecase.PriorityLock
 	every     time.Duration
 }
 
-func NewRecalcPriority(recalc *usecase.RecalcOpenScores, dashboard DashboardSummary, notices usecase.Notifier, locks usecase.PriorityLock, every time.Duration) *RecalcPriority {
+func NewRecalcPriority(recalc openScores, dashboard DashboardSummary, notices usecase.Notifier, locks usecase.PriorityLock, every time.Duration) *RecalcPriority {
 	return &RecalcPriority{recalc: recalc, dashboard: dashboard, notices: notices, locks: locks, every: every}
 }
 

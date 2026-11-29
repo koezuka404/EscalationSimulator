@@ -9,8 +9,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"escalator/output"
 	"escalator/rule"
-	"escalator/usecase"
 )
 
 type AdminTicketAPI struct {
@@ -74,7 +74,7 @@ type adminTicketJSON struct {
 	OverdueMinutes   int       `json:"overdue_minutes"`
 }
 
-func toAdminTicketJSON(ticket usecase.FoundTicket) adminTicketJSON {
+func toAdminTicketJSON(ticket output.FoundTicket) adminTicketJSON {
 	return adminTicketJSON{
 		ID:               ticket.ID,
 		Title:            ticket.Title,

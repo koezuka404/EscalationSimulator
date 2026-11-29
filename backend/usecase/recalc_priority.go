@@ -25,7 +25,7 @@ func NewRecalcOpenScores(tickets port.TicketRepository, customers port.CustomerR
 func (r *RecalcOpenScores) Execute(ctx context.Context) error {
 	open, byID, err := r.openTickets(ctx)
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	now := time.Now()
 	for _, ticket := range open {
@@ -47,7 +47,7 @@ func (r *RecalcOpenScores) Execute(ctx context.Context) error {
 func (r *RecalcOpenScores) Rebuild(ctx context.Context) error {
 	open, byID, err := r.openTickets(ctx)
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	now := time.Now()
 	ids := make([]string, 0, len(open))
@@ -63,7 +63,7 @@ func (r *RecalcOpenScores) Rebuild(ctx context.Context) error {
 	replaceCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if err := r.queue.Replace(replaceCtx, ids, scores); err != nil {
-		return err
+		return asRule(err)
 	}
 	log.Printf("待ち順を対応待ちから作り直しました。件数=%d", len(ids))
 	return nil
@@ -72,11 +72,11 @@ func (r *RecalcOpenScores) Rebuild(ctx context.Context) error {
 func (r *RecalcOpenScores) openTickets(ctx context.Context) ([]entity.Ticket, map[string]entity.Customer, error) {
 	open, err := r.tickets.ListOpen(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, asRule(err)
 	}
 	customers, err := r.customers.List(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, asRule(err)
 	}
 	byID := make(map[string]entity.Customer, len(customers))
 	for _, customer := range customers {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/port"
 	"escalator/rule"
 )
@@ -31,7 +32,7 @@ func NewClaimNextTicket(claims port.ClaimStore, queue port.TicketQueue, current 
 func (c *ClaimNextTicket) Execute(ctx context.Context, authorization string) (entity.Ticket, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAgent {
 		return entity.Ticket{}, rule.ErrClaimAgent
@@ -40,12 +41,12 @@ func (c *ClaimNextTicket) Execute(ctx context.Context, authorization string) (en
 		_, _, _, late := rule.SLAProgress(createdAt, at, slaMinutes, false)
 		return late
 	})
-	if errors.Is(err, rule.ErrQueueMismatch) {
+	if errors.Is(err, port.ErrQueueMismatch) {
 		c.rebuildAfterMismatch(ctx)
 		return entity.Ticket{}, rule.ErrQueueUnavailable
 	}
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	publish(c.notices, true, ticket.CreatedBy, map[string]any{
 		"type":          "ticket_claimed",
@@ -67,19 +68,7 @@ func (c *ClaimNextTicket) rebuildAfterMismatch(ctx context.Context) {
 	})
 }
 
-type WaitingTicket struct {
-	Rank             int
-	ID               string
-	Title            string
-	Severity         int
-	Plan             entity.Plan
-	WaitMinutes      int
-	PriorityScore    int
-	RemainingMinutes int
-	Overdue          bool
-	OverdueMinutes   int
-	CustomerName     string
-}
+type WaitingTicket = output.WaitingTicket
 
 type ListWaitingTickets struct {
 	tickets   port.TicketRepository
@@ -95,18 +84,18 @@ func NewListWaitingTickets(tickets port.TicketRepository, customers port.Custome
 func (l *ListWaitingTickets) Execute(ctx context.Context, authorization string) ([]WaitingTicket, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	if actor.Role != entity.RoleAgent && actor.Role != entity.RoleAdmin {
 		return nil, rule.ErrQueueForbidden
 	}
 	open, err := l.tickets.ListOpen(ctx)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	customers, err := l.customers.List(ctx)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	return arrangeWaiting(open, customers, time.Now()), nil
 }
@@ -140,16 +129,9 @@ func arrangeWaiting(open []entity.Ticket, customers []entity.Customer, now time.
 	return waiting
 }
 
-type SnapshotAgent struct {
-	UserID string
-	Name   string
-	Status string
-}
+type SnapshotAgent = output.SnapshotAgent
 
-type QueuePicture struct {
-	Tickets []WaitingTicket
-	Agents  []SnapshotAgent
-}
+type QueuePicture = output.QueuePicture
 
 type QueueSnapshot struct {
 	tickets   port.TicketRepository
@@ -166,15 +148,15 @@ func NewQueueSnapshot(tickets port.TicketRepository, customers port.CustomerRepo
 func (s *QueueSnapshot) Execute(ctx context.Context) (QueuePicture, error) {
 	open, err := s.tickets.ListOpen(ctx)
 	if err != nil {
-		return QueuePicture{}, err
+		return QueuePicture{}, asRule(err)
 	}
 	customers, err := s.customers.List(ctx)
 	if err != nil {
-		return QueuePicture{}, err
+		return QueuePicture{}, asRule(err)
 	}
 	statuses, err := s.statuses.List(ctx)
 	if err != nil {
-		return QueuePicture{}, err
+		return QueuePicture{}, asRule(err)
 	}
 	ids := make([]string, 0, len(statuses))
 	for _, status := range statuses {
@@ -182,7 +164,7 @@ func (s *QueueSnapshot) Execute(ctx context.Context) (QueuePicture, error) {
 	}
 	names, err := s.users.ListNames(ctx, ids)
 	if err != nil {
-		return QueuePicture{}, err
+		return QueuePicture{}, asRule(err)
 	}
 	agents := make([]SnapshotAgent, 0, len(statuses))
 	for _, status := range statuses {

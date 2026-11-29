@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"escalator/entity"
-	"escalator/usecase"
+	"escalator/output"
 )
 
 type signUpUsecase interface {
@@ -12,7 +12,7 @@ type signUpUsecase interface {
 }
 
 type logInUsecase interface {
-	Execute(ctx context.Context, email, password string) (usecase.LoginResult, error)
+	Execute(ctx context.Context, email, password string) (output.LoginResult, error)
 }
 
 type logOutUsecase interface {
@@ -20,7 +20,7 @@ type logOutUsecase interface {
 }
 
 type refreshUsecase interface {
-	Execute(ctx context.Context, refreshToken string) (usecase.LoginResult, error)
+	Execute(ctx context.Context, refreshToken string) (output.LoginResult, error)
 }
 
 type currentUserUsecase interface {
@@ -34,7 +34,7 @@ type customersUsecase interface {
 }
 
 type searchTicketsUsecase interface {
-	Execute(ctx context.Context, authorization, status string, severity int, customerID, assigneeID string) ([]usecase.FoundTicket, error)
+	Execute(ctx context.Context, authorization, status string, severity int, customerID, assigneeID string) ([]output.FoundTicket, error)
 }
 
 type createTicketUsecase interface {
@@ -54,19 +54,19 @@ type returnTicketUsecase interface {
 }
 
 type listMyTicketsUsecase interface {
-	Execute(ctx context.Context, authorization string) ([]usecase.MyTicket, error)
+	Execute(ctx context.Context, authorization string) ([]output.MyTicket, error)
 }
 
 type showTicketUsecase interface {
-	Execute(ctx context.Context, authorization, ticketID string) (usecase.TicketDetail, error)
+	Execute(ctx context.Context, authorization, ticketID string) (output.TicketDetail, error)
 }
 
 type addWorkNoteUsecase interface {
-	Execute(ctx context.Context, authorization, ticketID, body string) (usecase.SavedWorkNote, error)
+	Execute(ctx context.Context, authorization, ticketID, body string) (output.SavedWorkNote, error)
 }
 
 type listWaitingUsecase interface {
-	Execute(ctx context.Context, authorization string) ([]usecase.WaitingTicket, error)
+	Execute(ctx context.Context, authorization string) ([]output.WaitingTicket, error)
 }
 
 type claimTicketUsecase interface {
@@ -74,11 +74,11 @@ type claimTicketUsecase interface {
 }
 
 type changeAgentStatusUsecase interface {
-	Execute(ctx context.Context, authorization, targetID, rawStatus string) (usecase.AgentStatus, error)
+	Execute(ctx context.Context, authorization, targetID, rawStatus string) (output.AgentStatus, error)
 }
 
 type showDashboardUsecase interface {
-	Execute(ctx context.Context, authorization string) (usecase.Dashboard, error)
+	Execute(ctx context.Context, authorization string) (output.Dashboard, error)
 }
 
 type linkApplicantUsecase interface {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/port"
 	"escalator/rule"
 )
@@ -27,7 +28,7 @@ func NewCreateTicket(tickets port.TicketRepository, customers port.CustomerRepos
 func (c *CreateTicket) Execute(ctx context.Context, authorization, title, description, category string, severity int) (entity.Ticket, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if actor.Role != entity.RoleApplicant {
 		return entity.Ticket{}, rule.ErrTicketApplicant
@@ -37,7 +38,7 @@ func (c *CreateTicket) Execute(ctx context.Context, authorization, title, descri
 	}
 	customer, err := c.customers.FindByID(ctx, actor.CustomerID)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	return c.CreateFor(ctx, actor.ID, customer, title, description, severity, entity.Category(category))
 }
@@ -46,21 +47,21 @@ func (c *CreateTicket) Execute(ctx context.Context, authorization, title, descri
 func (c *CreateTicket) CreateFor(ctx context.Context, createdBy string, customer entity.Customer, title, description string, severity int, category entity.Category) (entity.Ticket, error) {
 	planScore, err := rule.PlanScore(customer)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	now := time.Now()
 	ticket, err := rule.NewTicket(customer.ID, createdBy, title, description, severity, category, now)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	score, err := rule.PriorityScore(ticket.Severity, planScore, now, now, customer.SLAMinutes, false)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	ticket.PriorityScore = score
 	saved, err := c.tickets.Save(ctx, ticket)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	enqueueCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -91,18 +92,18 @@ func NewCloseTicket(tickets port.TicketRepository, queue port.TicketQueue, curre
 func (c *CloseTicket) Execute(ctx context.Context, authorization, ticketID, comment string) (entity.Ticket, error) {
 	comment, err := rule.CloseCommentText(comment)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAgent && actor.Role != entity.RoleAdmin {
 		return entity.Ticket{}, rule.ErrCloseForbidden
 	}
 	ticket, err := c.tickets.FindByID(ctx, ticketID)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if actor.Role == entity.RoleAgent && actor.ID != ticket.AssigneeID {
 		return entity.Ticket{}, rule.ErrCloseForbidden
@@ -112,7 +113,7 @@ func (c *CloseTicket) Execute(ctx context.Context, authorization, ticketID, comm
 	}
 	closed, err := c.tickets.Close(ctx, ticket.ID, comment, time.Now())
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	removeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -145,42 +146,42 @@ func NewChangeSeverity(tickets port.TicketRepository, customers port.CustomerRep
 func (c *ChangeSeverity) Execute(ctx context.Context, authorization, ticketID, reason string, severity int) (entity.Ticket, error) {
 	reason, err := rule.SeverityReason(reason)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if severity < 1 || severity > 4 {
 		return entity.Ticket{}, rule.ErrInvalidSeverity
 	}
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAgent && actor.Role != entity.RoleAdmin {
 		return entity.Ticket{}, rule.ErrSeverityRole
 	}
 	ticket, err := c.tickets.FindByID(ctx, ticketID)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if err := rule.CanChangeSeverity(actor.Role, actor.ID, ticket, severity); err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	customer, err := c.customers.FindByID(ctx, ticket.CustomerID)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	planScore, err := rule.PlanScore(customer)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	now := time.Now()
 	assigned := ticket.Status == entity.TicketInProgress
 	score, err := rule.PriorityScore(severity, planScore, ticket.CreatedAt, now, customer.SLAMinutes, assigned)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	updated, err := c.tickets.UpdateSeverity(ctx, ticket.ID, severity, score, reason, actor.ID, now)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	c.audit.Record(ctx, actor.ID, entity.AuditSeverityChanged, "ticket", updated.ID, "緊急度を変更しました")
 	publish(c.notices, true, updated.CreatedBy, map[string]any{
@@ -217,34 +218,34 @@ func NewReturnTicketToQueue(tickets port.TicketRepository, customers port.Custom
 func (r *ReturnTicketToQueue) Execute(ctx context.Context, authorization, ticketID string) (entity.Ticket, error) {
 	actor, err := r.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.Ticket{}, rule.ErrReleaseForbidden
 	}
 	ticket, err := r.tickets.FindByID(ctx, ticketID)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	if ticket.Status != entity.TicketInProgress {
 		return entity.Ticket{}, rule.ErrNotInProgress
 	}
 	customer, err := r.customers.FindByID(ctx, ticket.CustomerID)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	planScore, err := rule.PlanScore(customer)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	now := time.Now()
 	score, err := rule.PriorityScore(ticket.Severity, planScore, ticket.CreatedAt, now, customer.SLAMinutes, false)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	released, err := r.tickets.Release(ctx, ticket.ID, score, now)
 	if err != nil {
-		return entity.Ticket{}, err
+		return entity.Ticket{}, asRule(err)
 	}
 	enqueueCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -259,13 +260,7 @@ func (r *ReturnTicketToQueue) Execute(ctx context.Context, authorization, ticket
 	return released, nil
 }
 
-type SavedWorkNote struct {
-	ID         string
-	TicketID   string
-	Body       string
-	AuthorName string
-	CreatedAt  time.Time
-}
+type SavedWorkNote = output.SavedWorkNote
 
 type AddWorkNote struct {
 	tickets port.TicketRepository
@@ -280,25 +275,25 @@ func NewAddWorkNote(tickets port.TicketRepository, current *CurrentUser) *AddWor
 func (a *AddWorkNote) Execute(ctx context.Context, authorization, ticketID, body string) (SavedWorkNote, error) {
 	body, err := rule.WorkNoteText(body)
 	if err != nil {
-		return SavedWorkNote{}, err
+		return SavedWorkNote{}, asRule(err)
 	}
 	actor, err := a.current.Execute(ctx, authorization)
 	if err != nil {
-		return SavedWorkNote{}, err
+		return SavedWorkNote{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAgent && actor.Role != entity.RoleAdmin {
 		return SavedWorkNote{}, rule.ErrWorkNoteRole
 	}
 	ticket, err := a.tickets.FindByID(ctx, ticketID)
 	if err != nil {
-		return SavedWorkNote{}, err
+		return SavedWorkNote{}, asRule(err)
 	}
 	if err := rule.CanAddWorkNote(actor.Role, actor.ID, ticket); err != nil {
-		return SavedWorkNote{}, err
+		return SavedWorkNote{}, asRule(err)
 	}
 	saved, err := a.tickets.AddWorkNote(ctx, ticket.ID, actor.ID, body, time.Now())
 	if err != nil {
-		return SavedWorkNote{}, err
+		return SavedWorkNote{}, asRule(err)
 	}
 	return SavedWorkNote{
 		ID:         saved.ID,

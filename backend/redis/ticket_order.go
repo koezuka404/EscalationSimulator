@@ -37,14 +37,14 @@ type TicketOrder struct {
 func Open(rawURL string) (*TicketOrder, error) {
 	opt, err := goredis.ParseURL(rawURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("待ち順の保存先に接続できませんでした: %w", err)
 	}
 	client := goredis.NewClient(opt)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {
 		_ = client.Close()
-		return nil, err
+		return nil, fmt.Errorf("待ち順の保存先に接続できませんでした: %w", err)
 	}
 	return &TicketOrder{client: client}, nil
 }

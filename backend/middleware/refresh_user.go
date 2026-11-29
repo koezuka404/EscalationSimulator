@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"escalator/rule"
+	"escalator/port"
 )
 
 type RefreshLookup interface {
@@ -15,7 +15,7 @@ type RefreshLookup interface {
 func UserIDFromRefresh(sessions RefreshLookup) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, tokenHash string) (string, error) {
 		userID, err := sessions.FindUserIDByHash(ctx, tokenHash)
-		if errors.Is(err, rule.ErrInvalidRefresh) {
+		if errors.Is(err, port.ErrInvalidRefresh) {
 			return "", nil
 		}
 		return userID, err

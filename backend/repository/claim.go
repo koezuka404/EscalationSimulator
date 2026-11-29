@@ -10,7 +10,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type agentStatusRow struct {
@@ -44,7 +43,7 @@ func (r *claimRepository) ClaimNext(ctx context.Context, agentID string, queue p
 			return entity.Ticket{}, err
 		}
 		if status.Status != string(entity.AgentAvailable) {
-			return entity.Ticket{}, rule.ErrNotWaiting
+			return entity.Ticket{}, port.ErrNotWaiting
 		}
 		var working int64
 		err = tx.Model(&ticketRow{}).Where("assignee_id = ? AND status = ?", agentID, string(entity.TicketInProgress)).Count(&working).Error
@@ -52,16 +51,16 @@ func (r *claimRepository) ClaimNext(ctx context.Context, agentID string, queue p
 			return entity.Ticket{}, err
 		}
 		if working > 0 {
-			return entity.Ticket{}, rule.ErrAgentBusy
+			return entity.Ticket{}, port.ErrAgentBusy
 		}
 		now := time.Now()
 		for attempt := 0; attempt < 3; attempt++ {
 			id, score, ok, err := popTicket(ctx, queue)
 			if err != nil {
-				return entity.Ticket{}, rule.ErrQueueUnavailable
+				return entity.Ticket{}, port.ErrQueueUnavailable
 			}
 			if !ok {
-				return entity.Ticket{}, rule.ErrQueueEmpty
+				return entity.Ticket{}, port.ErrQueueEmpty
 			}
 			result := tx.Model(&ticketRow{}).Where("id = ? AND status = ?", id, string(entity.TicketOpen)).Updates(map[string]any{
 				"status":      string(entity.TicketInProgress),
@@ -95,7 +94,7 @@ func (r *claimRepository) ClaimNext(ctx context.Context, agentID string, queue p
 			}
 			return toTicket(row), nil
 		}
-		return entity.Ticket{}, rule.ErrQueueMismatch
+		return entity.Ticket{}, port.ErrQueueMismatch
 	})
 }
 

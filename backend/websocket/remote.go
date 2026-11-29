@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"escalator/entity"
-	"escalator/usecase"
+	"escalator/output"
 )
 
 type envelope struct {
@@ -40,7 +40,7 @@ func NewRemoteNotices(hub *Hub, bus NoticeBus, prefix string) *RemoteNotices {
 }
 
 //このサーバーの画面へ届け、他のサーバーへも渡す
-func (r *RemoteNotices) Send(message usecase.Message) {
+func (r *RemoteNotices) Send(message output.Message) {
 	r.hub.Send(message)
 	if r.bus == nil || r.prefix == "" {
 		return
@@ -83,7 +83,7 @@ func (r *RemoteNotices) Run(ctx context.Context) {
 		if !ok {
 			return
 		}
-		r.hub.deliver(role, usecase.Message{
+		r.hub.deliver(role, output.Message{
 			Staff:       received.Staff,
 			Admins:      received.Admins,
 			ApplicantID: received.ApplicantID,
@@ -93,7 +93,7 @@ func (r *RemoteNotices) Run(ctx context.Context) {
 	})
 }
 
-func noticeChannels(prefix string, message usecase.Message) []string {
+func noticeChannels(prefix string, message output.Message) []string {
 	seen := map[string]struct{}{}
 	add := func(role string) {
 		if role == "" {

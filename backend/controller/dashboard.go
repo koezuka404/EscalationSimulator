@@ -6,8 +6,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"escalator/output"
 	"escalator/rule"
-	"escalator/usecase"
 )
 
 type DashboardAPI struct {
@@ -39,7 +39,7 @@ type dashboardJSON struct {
 	OfflineCount                int `json:"offline_count"`
 }
 
-func toDashboardJSON(numbers usecase.Dashboard) dashboardJSON {
+func toDashboardJSON(numbers output.Dashboard) dashboardJSON {
 	return dashboardJSON{
 		WaitingCount:                numbers.WaitingCount,
 		InProgressCount:             numbers.InProgressCount,

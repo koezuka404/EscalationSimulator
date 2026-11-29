@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/port"
 	"escalator/rule"
 	"escalator/scope"
@@ -26,13 +27,7 @@ type LogIn struct {
 	audit    *AuditLog
 }
 
-type LoginResult struct {
-	AccessToken  string
-	ExpiresAt    time.Time
-	RefreshToken string
-	CSRFToken    string
-	User         entity.User
-}
+type LoginResult = output.LoginResult
 
 func NewLogIn(users port.UserRepository, attempts port.LoginAttemptRepository, sessions port.SessionRepository, password port.PasswordHasher, tokens port.TokenIssuer, secrets port.SecretTokens, policy SessionPolicy, audit *AuditLog) *LogIn {
 	return &LogIn{
@@ -53,14 +48,14 @@ func (l *LogIn) Execute(ctx context.Context, email, password string) (LoginResul
 	email = normalizeEmail(email)
 	ip := scope.ClientIP(ctx)
 	if err := l.rejectStoppedAttempt(ctx, email, ip, now); err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	user, err := l.users.FindByEmail(ctx, email)
-	if errors.Is(err, rule.ErrUserNotFound) {
+	if errors.Is(err, port.ErrUserNotFound) {
 		return LoginResult{}, l.recordUnknownFailure(ctx, email, ip, now)
 	}
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	if rule.Locked(user, now) {
 		return LoginResult{}, rule.ErrLoginLocked
@@ -74,23 +69,23 @@ func (l *LogIn) Execute(ctx context.Context, email, password string) (LoginResul
 	user.FailedLoginCount = 0
 	user.LockedUntil = time.Time{}
 	if err := l.users.UpdateLoginState(ctx, user); err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	if err := l.clearAttempt(ctx, email, ip, now); err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 
 	accessToken, expiresAt, err := l.tokens.Issue(user.ID, user.AuthVersion, now)
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	refreshToken, refreshHash, err := l.secrets.New()
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	csrfToken, _, err := l.secrets.New()
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	if err := l.sessions.Save(ctx, entity.Session{
 		UserID:    user.ID,
@@ -98,7 +93,7 @@ func (l *LogIn) Execute(ctx context.Context, email, password string) (LoginResul
 		FamilyID:  uuid.NewString(),
 		ExpiresAt: now.Add(l.policy.RefreshTTL),
 	}); err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	l.audit.Record(ctx, user.ID, entity.AuditLogin, "user", user.ID, "ログインしました")
 	return LoginResult{
@@ -119,14 +114,14 @@ func (l *LogIn) recordFailure(ctx context.Context, user entity.User, email, ip s
 		stopped = true
 	}
 	if err := l.users.UpdateLoginState(ctx, user); err != nil {
-		return err
+		return asRule(err)
 	}
 	if stopped {
 		l.audit.Record(ctx, user.ID, entity.AuditLoginLocked, "user", user.ID, "ログインの失敗が続いたため、ログインを止めました")
 	}
 	attemptStopped, err := l.noteFailure(ctx, email, ip, now)
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	if stopped || attemptStopped {
 		return rule.ErrLoginLocked
@@ -137,7 +132,7 @@ func (l *LogIn) recordFailure(ctx context.Context, user entity.User, email, ip s
 func (l *LogIn) recordUnknownFailure(ctx context.Context, email, ip string, now time.Time) error {
 	stopped, err := l.noteFailure(ctx, email, ip, now)
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	if stopped {
 		return rule.ErrLoginLocked
@@ -148,7 +143,7 @@ func (l *LogIn) recordUnknownFailure(ctx context.Context, email, ip string, now 
 func (l *LogIn) rejectStoppedAttempt(ctx context.Context, email, ip string, now time.Time) error {
 	attempt, err := l.attempts.Find(ctx, email, ip)
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	if rule.AttemptLocked(attempt, now) {
 		return rule.ErrLoginLocked
@@ -160,7 +155,7 @@ func (l *LogIn) rejectStoppedAttempt(ctx context.Context, email, ip string, now 
 func (l *LogIn) noteFailure(ctx context.Context, email, ip string, now time.Time) (bool, error) {
 	attempt, err := l.attempts.Find(ctx, email, ip)
 	if err != nil {
-		return false, err
+		return false, asRule(err)
 	}
 	attempt.Email = email
 	attempt.IPAddress = ip
@@ -174,7 +169,7 @@ func (l *LogIn) noteFailure(ctx context.Context, email, ip string, now time.Time
 		stopped = true
 	}
 	if err := l.attempts.Save(ctx, attempt); err != nil {
-		return false, err
+		return false, asRule(err)
 	}
 	return stopped, nil
 }
@@ -183,7 +178,7 @@ func (l *LogIn) noteFailure(ctx context.Context, email, ip string, now time.Time
 func (l *LogIn) clearAttempt(ctx context.Context, email, ip string, now time.Time) error {
 	attempt, err := l.attempts.Find(ctx, email, ip)
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	if attempt.ID == "" {
 		return nil
@@ -215,11 +210,11 @@ func (l *LogOut) Execute(ctx context.Context, refreshToken string) error {
 	}
 	hash := l.secrets.Hash(refreshToken)
 	userID, err := l.sessions.FindUserIDByHash(ctx, hash)
-	if err != nil && !errors.Is(err, rule.ErrInvalidRefresh) {
-		return err
+	if err != nil && !errors.Is(err, port.ErrInvalidRefresh) {
+		return asRule(err)
 	}
 	if err := l.sessions.RevokeByHash(ctx, hash); err != nil {
-		return err
+		return asRule(err)
 	}
 	if userID != "" {
 		l.audit.Record(ctx, userID, entity.AuditLogout, "user", userID, "ログアウトしました")
@@ -261,22 +256,22 @@ func (r *Refresh) Execute(ctx context.Context, refreshToken string) (LoginResult
 	now := time.Now()
 	raw, hash, err := r.secrets.New()
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	csrfToken, _, err := r.secrets.New()
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	userID, reused, err := r.sessions.Rotate(ctx, r.secrets.Hash(refreshToken), entity.Session{
 		TokenHash: hash,
 		ExpiresAt: now.Add(r.policy.RefreshTTL),
 	}, now)
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	if reused {
 		if err := r.users.BumpAuthVersion(ctx, userID); err != nil {
-			return LoginResult{}, err
+			return LoginResult{}, asRule(err)
 		}
 		r.audit.Record(ctx, userID, entity.AuditRefreshReused, "user", userID, "無効な印の再利用を見つけました")
 		if r.screens != nil {
@@ -292,7 +287,7 @@ func (r *Refresh) Execute(ctx context.Context, refreshToken string) (LoginResult
 	}
 	accessToken, expiresAt, err := r.tokens.Issue(user.ID, user.AuthVersion, now)
 	if err != nil {
-		return LoginResult{}, err
+		return LoginResult{}, asRule(err)
 	}
 	return LoginResult{
 		AccessToken:  accessToken,
@@ -341,11 +336,11 @@ func NewSignUp(users port.UserRepository, password port.PasswordHasher) *SignUp 
 func (s *SignUp) Execute(ctx context.Context, name, email, password string) (entity.User, error) {
 	user, err := rule.NewApplicant(name, email, password)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	hash, err := s.password.Hash(password)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	user.PasswordHash = hash
 	return s.users.Save(ctx, user)

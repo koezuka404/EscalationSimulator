@@ -8,8 +8,8 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/rule"
-	"escalator/usecase"
 )
 
 type TicketAPI struct {
@@ -139,7 +139,7 @@ type myTicketJSON struct {
 	AssigneeName     string    `json:"assignee_name"`
 }
 
-func toMyTicketJSON(ticket usecase.MyTicket) myTicketJSON {
+func toMyTicketJSON(ticket output.MyTicket) myTicketJSON {
 	return myTicketJSON{
 		ID:               ticket.ID,
 		Title:            ticket.Title,
@@ -201,7 +201,7 @@ type savedWorkNoteJSON struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-func toTicketDetailJSON(detail usecase.TicketDetail) ticketDetailJSON {
+func toTicketDetailJSON(detail output.TicketDetail) ticketDetailJSON {
 	notes := make([]workNoteJSON, 0, len(detail.WorkNotes))
 	for _, note := range detail.WorkNotes {
 		notes = append(notes, workNoteJSON{

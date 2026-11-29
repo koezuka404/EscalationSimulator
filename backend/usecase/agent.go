@@ -7,14 +7,12 @@ import (
 	"time"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/port"
 	"escalator/rule"
 )
 
-type AgentStatus struct {
-	UserID string
-	Status entity.AgentAvailability
-}
+type AgentStatus = output.AgentStatus
 
 type ChangeAgentStatus struct {
 	users     port.UserRepository
@@ -34,11 +32,11 @@ func NewChangeAgentStatus(users port.UserRepository, customers port.CustomerRepo
 func (c *ChangeAgentStatus) Execute(ctx context.Context, authorization, targetID, rawStatus string) (AgentStatus, error) {
 	next, err := rule.ParseAvailability(rawStatus)
 	if err != nil {
-		return AgentStatus{}, err
+		return AgentStatus{}, asRule(err)
 	}
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return AgentStatus{}, err
+		return AgentStatus{}, asRule(err)
 	}
 	if targetID == "" {
 		targetID = actor.ID
@@ -48,18 +46,18 @@ func (c *ChangeAgentStatus) Execute(ctx context.Context, authorization, targetID
 	if targetID != actor.ID {
 		target, err := c.users.FindByID(ctx, targetID)
 		if err != nil {
-			return AgentStatus{}, err
+			return AgentStatus{}, asRule(err)
 		}
 		targetRole = target.Role
 		targetName = target.Name
 	}
 	if err := rule.CanSetAvailability(actor.Role, actor.ID, targetID, targetRole, next); err != nil {
-		return AgentStatus{}, err
+		return AgentStatus{}, asRule(err)
 	}
 	now := time.Now()
 	if next == entity.AgentAvailable {
 		if err := c.statuses.GoAvailable(ctx, targetID, now); err != nil {
-			return AgentStatus{}, err
+			return AgentStatus{}, asRule(err)
 		}
 		publish(c.notices, true, "", map[string]any{
 			"type":    "agent_status_changed",
@@ -72,16 +70,16 @@ func (c *ChangeAgentStatus) Execute(ctx context.Context, authorization, targetID
 	released, err := c.statuses.GoOffline(ctx, targetID, now, func(ticket entity.Ticket) (int, error) {
 		customer, err := c.customers.FindByID(ctx, ticket.CustomerID)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		planScore, err := rule.PlanScore(customer)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		return rule.PriorityScore(ticket.Severity, planScore, ticket.CreatedAt, now, customer.SLAMinutes, false)
 	})
 	if err != nil {
-		return AgentStatus{}, err
+		return AgentStatus{}, asRule(err)
 	}
 	for _, ticket := range released {
 		enqueueCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -165,12 +163,12 @@ func (r *ReleaseDisconnectedAgents) releaseOne(ctx context.Context, id string) e
 	}
 	user, err := r.users.FindByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, rule.ErrUserNotFound) {
+		if errors.Is(err, port.ErrUserNotFound) {
 			r.presence.ForgetGone(id)
 			log.Printf("接続が切れた担当者が見つからなかったため、離席の確認をやめました。id=%s", id)
 			return nil
 		}
-		return err
+		return asRule(err)
 	}
 	if user.Status == entity.StatusDeleted || user.Role != entity.RoleAgent {
 		r.presence.ForgetGone(id)
@@ -183,16 +181,16 @@ func (r *ReleaseDisconnectedAgents) releaseOne(ctx context.Context, id string) e
 	released, err := r.statuses.GoOffline(ctx, id, now, func(ticket entity.Ticket) (int, error) {
 		customer, err := r.customers.FindByID(ctx, ticket.CustomerID)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		planScore, err := rule.PlanScore(customer)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		return rule.PriorityScore(ticket.Severity, planScore, ticket.CreatedAt, now, customer.SLAMinutes, false)
 	})
 	if err != nil {
-		return err
+		return asRule(err)
 	}
 	r.presence.ForgetGone(id)
 	for _, ticket := range released {

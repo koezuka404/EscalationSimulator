@@ -47,21 +47,21 @@ func (d *RunDemo) Recover(ctx context.Context) error {
 func (d *RunDemo) Start(ctx context.Context, authorization string, count, intervalSec int, distribution string) (entity.DemoRun, error) {
 	actor, err := d.create.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.DemoRun{}, rule.ErrForbidden
 	}
 	if err := rule.ValidateDemo(count, intervalSec, distribution); err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	applicants, err := d.users.ListApplicants(ctx)
 	if err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	customers, err := d.customers.List(ctx)
 	if err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	grouped := applicantsByCustomer(applicants)
 	eligible := eligibleCustomers(customers, grouped)
@@ -76,7 +76,7 @@ func (d *RunDemo) Start(ctx context.Context, authorization string, count, interv
 		StartedAt:    time.Now(),
 	})
 	if err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	loopCtx, cancel := context.WithCancel(scope.Process(ctx))
 	d.track(run.ID, cancel)
@@ -89,14 +89,14 @@ func (d *RunDemo) Start(ctx context.Context, authorization string, count, interv
 func (d *RunDemo) Stop(ctx context.Context, authorization string) (entity.DemoRun, error) {
 	actor, err := d.create.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.DemoRun{}, rule.ErrForbidden
 	}
 	run, err := d.demos.StopRunning(ctx, time.Now())
 	if err != nil {
-		return entity.DemoRun{}, err
+		return entity.DemoRun{}, asRule(err)
 	}
 	d.cancelRun(run.ID)
 	d.notify(run)
@@ -128,7 +128,7 @@ func (d *RunDemo) generate(ctx context.Context, cancel context.CancelFunc, run e
 		if err != nil {
 			log.Printf("デモの問い合わせを作れませんでした。続きは作ります。%d件目: %v", i+1, err)
 		} else if updated, err := d.demos.AddGenerated(context.Background(), run.ID); err != nil {
-			if errors.Is(err, rule.ErrDemoNotRunning) {
+			if errors.Is(err, port.ErrDemoNotRunning) {
 				return
 			}
 			log.Printf("デモで作った件数を保存できませんでした。問い合わせは作ってあります。%d件目: %v", i+1, err)

@@ -11,7 +11,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type demoRunRow struct {
@@ -59,7 +58,7 @@ func (r *demoRepository) Start(ctx context.Context, run entity.DemoRun) (entity.
 	}
 	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
 		if isUniqueViolation(err) {
-			return entity.DemoRun{}, rule.ErrDemoRunning
+			return entity.DemoRun{}, port.ErrDemoRunning
 		}
 		return entity.DemoRun{}, err
 	}
@@ -74,7 +73,7 @@ func (r *demoRepository) AddGenerated(ctx context.Context, id string) (entity.De
 			return entity.DemoRun{}, err
 		}
 		if row.Status != entity.DemoRunning {
-			return entity.DemoRun{}, rule.ErrDemoNotRunning
+			return entity.DemoRun{}, port.ErrDemoNotRunning
 		}
 		row.GeneratedCount++
 		if err := tx.Model(&demoRunRow{}).Where("id = ?", id).Update("generated_count", row.GeneratedCount).Error; err != nil {
@@ -108,7 +107,7 @@ func (r *demoRepository) StopRunning(ctx context.Context, at time.Time) (entity.
 		var row demoRunRow
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("status = ?", entity.DemoRunning).First(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return entity.DemoRun{}, rule.ErrDemoNotRunning
+			return entity.DemoRun{}, port.ErrDemoNotRunning
 		}
 		if err != nil {
 			return entity.DemoRun{}, err

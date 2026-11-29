@@ -10,7 +10,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type userRow struct {
@@ -49,7 +48,7 @@ func (r *userRepository) Save(ctx context.Context, user entity.User) (entity.Use
 	row := userToRow(user)
 	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
 		if isUniqueViolation(err) {
-			return entity.User{}, rule.ErrEmailTaken
+			return entity.User{}, port.ErrEmailTaken
 		}
 		return entity.User{}, err
 	}
@@ -77,7 +76,7 @@ func (r *userRepository) SaveAgent(ctx context.Context, user entity.User) (entit
 		return user, nil
 	})
 	if isUniqueViolation(err) {
-		return entity.User{}, rule.ErrEmailTaken
+		return entity.User{}, port.ErrEmailTaken
 	}
 	return saved, err
 }
@@ -86,7 +85,7 @@ func (r *userRepository) FindByID(ctx context.Context, id string) (entity.User, 
 	var row userRow
 	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return entity.User{}, rule.ErrUserNotFound
+		return entity.User{}, port.ErrUserNotFound
 	}
 	if err != nil {
 		return entity.User{}, err
@@ -98,7 +97,7 @@ func (r *userRepository) FindByEmail(ctx context.Context, email string) (entity.
 	var row userRow
 	err := r.db.WithContext(ctx).First(&row, "email = ?", email).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return entity.User{}, rule.ErrUserNotFound
+		return entity.User{}, port.ErrUserNotFound
 	}
 	if err != nil {
 		return entity.User{}, err
@@ -128,7 +127,7 @@ func (r *userRepository) UpdateCustomer(ctx context.Context, user entity.User) e
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return rule.ErrUserNotFound
+		return port.ErrUserNotFound
 	}
 	return nil
 }
@@ -143,7 +142,7 @@ func (r *userRepository) UpdateStatus(ctx context.Context, user entity.User) err
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return rule.ErrUserNotFound
+		return port.ErrUserNotFound
 	}
 	return nil
 }
@@ -160,7 +159,7 @@ func (r *userRepository) UpdateRole(ctx context.Context, user entity.User) error
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			return rule.ErrUserNotFound
+			return port.ErrUserNotFound
 		}
 		if user.Role == entity.RoleAgent {
 			return ensureAgentAvailable(tx, user.ID)
@@ -184,7 +183,7 @@ func (r *userRepository) MarkDeleted(ctx context.Context, user entity.User) erro
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			return rule.ErrUserNotFound
+			return port.ErrUserNotFound
 		}
 		return tx.Where("user_id = ?", user.ID).Delete(&agentStatusRow{}).Error
 	})

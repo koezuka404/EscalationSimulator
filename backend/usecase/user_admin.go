@@ -24,18 +24,18 @@ func NewCreateAgent(users port.UserRepository, current *CurrentUser, password po
 func (c *CreateAgent) Execute(ctx context.Context, authorization, name, email, password string) (entity.User, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.User{}, rule.ErrForbidden
 	}
 	user, err := rule.NewAgent(name, email, password)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	hash, err := c.password.Hash(password)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	user.PasswordHash = hash
 	return c.users.SaveAgent(ctx, user)
@@ -54,7 +54,7 @@ func NewListUsers(users port.UserRepository, current *CurrentUser) *ListUsers {
 func (l *ListUsers) Execute(ctx context.Context, authorization string) ([]entity.User, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return nil, rule.ErrForbidden
@@ -77,24 +77,24 @@ func NewSuspendUser(users port.UserRepository, current *CurrentUser, screens Scr
 func (s *SuspendUser) Execute(ctx context.Context, authorization, userID string) (entity.User, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.User{}, rule.ErrForbidden
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.ID == user.ID {
 		return entity.User{}, rule.ErrSuspendSelf
 	}
 	suspended, err := rule.Suspend(user)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if err := s.users.UpdateStatus(ctx, suspended); err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if s.screens != nil {
 		s.screens.CloseUser(suspended.ID)
@@ -117,21 +117,21 @@ func NewResumeUser(users port.UserRepository, current *CurrentUser) *ResumeUser 
 func (r *ResumeUser) Execute(ctx context.Context, authorization, userID string) (entity.User, error) {
 	actor, err := r.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.User{}, rule.ErrForbidden
 	}
 	user, err := r.users.FindByID(ctx, userID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	resumed, err := rule.Resume(user)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if err := r.users.UpdateStatus(ctx, resumed); err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	return resumed, nil
 }
@@ -151,27 +151,27 @@ func NewLinkApplicant(users port.UserRepository, customers port.CustomerReposito
 func (l *LinkApplicant) Execute(ctx context.Context, authorization, userID, customerID string) (entity.User, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.User{}, rule.ErrForbidden
 	}
 	user, err := l.users.FindByID(ctx, userID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	linked, err := rule.LinkCustomer(user, customerID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if _, err := l.customers.FindByID(ctx, customerID); err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if linked.AuthVersion == user.AuthVersion {
 		return user, nil
 	}
 	if err := l.users.UpdateCustomer(ctx, linked); err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	l.audit.Record(ctx, actor.ID, entity.AuditCustomerChanged, "user", linked.ID, "申請者の所属顧客を変更しました")
 	return linked, nil
@@ -195,28 +195,28 @@ func NewDeleteUser(users port.UserRepository, customers port.CustomerRepository,
 func (d *DeleteUser) Execute(ctx context.Context, authorization, userID string) (entity.User, error) {
 	actor, err := d.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.User{}, rule.ErrForbidden
 	}
 	user, err := d.users.FindByID(ctx, userID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	deleted, err := rule.Delete(user)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	var released []entity.Ticket
 	if user.Role == entity.RoleAgent {
 		released, err = d.returnOpenWork(ctx, user)
 		if err != nil {
-			return entity.User{}, err
+			return entity.User{}, asRule(err)
 		}
 	}
 	if err := d.users.MarkDeleted(ctx, deleted); err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	for _, ticket := range released {
 		d.audit.Record(ctx, actor.ID, entity.AuditTicketReleased, "ticket", ticket.ID, "利用者を削除するため、担当を外して待ちに戻しました")
@@ -229,16 +229,16 @@ func (d *DeleteUser) returnOpenWork(ctx context.Context, user entity.User) ([]en
 	released, err := d.statuses.GoOffline(ctx, user.ID, now, func(ticket entity.Ticket) (int, error) {
 		customer, err := d.customers.FindByID(ctx, ticket.CustomerID)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		planScore, err := rule.PlanScore(customer)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		return rule.PriorityScore(ticket.Severity, planScore, ticket.CreatedAt, now, customer.SLAMinutes, false)
 	})
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	for _, ticket := range released {
 		enqueueCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -294,36 +294,36 @@ func NewChangeRole(users port.UserRepository, customers port.CustomerRepository,
 func (c *ChangeRole) Execute(ctx context.Context, authorization, userID, role, customerID string) (entity.User, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return entity.User{}, rule.ErrForbidden
 	}
 	user, err := c.users.FindByID(ctx, userID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if actor.ID == user.ID {
 		return entity.User{}, rule.ErrChangeOwnRole
 	}
 	changed, err := rule.ChangeRole(user, entity.Role(role), customerID)
 	if err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	if changed.Role == entity.RoleApplicant {
 		if _, err := c.customers.FindByID(ctx, changed.CustomerID); err != nil {
-			return entity.User{}, err
+			return entity.User{}, asRule(err)
 		}
 	}
 	var released []entity.Ticket
 	if user.Role == entity.RoleAgent && changed.Role == entity.RoleApplicant {
 		released, err = c.returnOpenWork(ctx, user)
 		if err != nil {
-			return entity.User{}, err
+			return entity.User{}, asRule(err)
 		}
 	}
 	if err := c.users.UpdateRole(ctx, changed); err != nil {
-		return entity.User{}, err
+		return entity.User{}, asRule(err)
 	}
 	c.audit.Record(ctx, actor.ID, entity.AuditRoleChanged, "user", changed.ID, "役割を"+roleLabel(user.Role)+"から"+roleLabel(changed.Role)+"にしました")
 	for _, ticket := range released {
@@ -350,16 +350,16 @@ func (c *ChangeRole) returnOpenWork(ctx context.Context, user entity.User) ([]en
 	released, err := c.statuses.GoOffline(ctx, user.ID, now, func(ticket entity.Ticket) (int, error) {
 		customer, err := c.customers.FindByID(ctx, ticket.CustomerID)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		planScore, err := rule.PlanScore(customer)
 		if err != nil {
-			return 0, err
+			return 0, asRule(err)
 		}
 		return rule.PriorityScore(ticket.Severity, planScore, ticket.CreatedAt, now, customer.SLAMinutes, false)
 	})
 	if err != nil {
-		return nil, err
+		return nil, asRule(err)
 	}
 	for _, ticket := range released {
 		enqueueCtx, cancel := context.WithTimeout(ctx, 3*time.Second)

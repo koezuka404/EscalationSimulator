@@ -16,9 +16,9 @@ import (
 
 	"escalator/entity"
 	"escalator/httpx"
+	"escalator/output"
 	"escalator/rule"
 	"escalator/scope"
-	"escalator/usecase"
 )
 
 type client struct {
@@ -43,7 +43,7 @@ type closeUserRequest struct {
 
 type outbound struct {
 	role    entity.Role
-	message usecase.Message
+	message output.Message
 }
 
 type actorLookup interface {
@@ -51,11 +51,11 @@ type actorLookup interface {
 }
 
 type queuePicture interface {
-	Execute(ctx context.Context) (usecase.QueuePicture, error)
+	Execute(ctx context.Context) (output.QueuePicture, error)
 }
 
 type dashboardNumbers interface {
-	Collect(ctx context.Context) (usecase.Dashboard, error)
+	Collect(ctx context.Context) (output.Dashboard, error)
 }
 
 type Hub struct {
@@ -186,11 +186,11 @@ func (h *Hub) dropUser(userID string) {
 }
 
 //保存が済んだあとの知らせを、つながっている画面へ届ける
-func (h *Hub) Send(message usecase.Message) {
+func (h *Hub) Send(message output.Message) {
 	h.enqueue(outbound{message: message})
 }
 
-func (h *Hub) deliver(role entity.Role, message usecase.Message) {
+func (h *Hub) deliver(role entity.Role, message output.Message) {
 	h.enqueue(outbound{role: role, message: message})
 }
 
@@ -281,7 +281,7 @@ func (h *Hub) ForgetGone(userID string) {
 	delete(h.goneSince, userID)
 }
 
-func (c *client) wants(message usecase.Message) bool {
+func (c *client) wants(message output.Message) bool {
 	if message.UserID != "" {
 		return c.userID == message.UserID
 	}
@@ -394,7 +394,7 @@ func (h *Hub) writeDashboard(ctx context.Context, conn *websocket.Conn) error {
 		log.Printf("画面への最初の現場の数字を用意できませんでした: %v", err)
 		return nil
 	}
-	body, err := json.Marshal(usecase.DashboardMessage(numbers))
+	body, err := json.Marshal(output.DashboardMessage(numbers))
 	if err != nil {
 		return err
 	}

@@ -3,16 +3,18 @@ package job
 import (
 	"context"
 	"time"
-
-	"escalator/usecase"
 )
 
+type disconnectedRelease interface {
+	Execute(ctx context.Context) error
+}
+
 type ReleaseDisconnectedAgent struct {
-	release *usecase.ReleaseDisconnectedAgents
+	release disconnectedRelease
 	every   time.Duration
 }
 
-func NewReleaseDisconnectedAgent(release *usecase.ReleaseDisconnectedAgents, every time.Duration) *ReleaseDisconnectedAgent {
+func NewReleaseDisconnectedAgent(release disconnectedRelease, every time.Duration) *ReleaseDisconnectedAgent {
 	return &ReleaseDisconnectedAgent{release: release, every: every}
 }
 

@@ -10,7 +10,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type customerRow struct {
@@ -51,7 +50,7 @@ func (r *customerRepository) FindByID(ctx context.Context, id string) (entity.Cu
 	var row customerRow
 	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return entity.Customer{}, rule.ErrCustomerNotFound
+		return entity.Customer{}, port.ErrCustomerNotFound
 	}
 	if err != nil {
 		return entity.Customer{}, err
@@ -81,7 +80,7 @@ func (r *customerRepository) Update(ctx context.Context, customer entity.Custome
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return rule.ErrCustomerNotFound
+		return port.ErrCustomerNotFound
 	}
 	return nil
 }

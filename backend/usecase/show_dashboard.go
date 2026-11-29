@@ -6,21 +6,12 @@ import (
 	"time"
 
 	"escalator/entity"
+	"escalator/output"
 	"escalator/port"
 	"escalator/rule"
 )
 
-type Dashboard struct {
-	WaitingCount                int
-	InProgressCount             int
-	AverageHandleMinutes        int
-	AverageFirstResponseMinutes int
-	OverdueCount                int
-	Overdue24hCount             int
-	AvailableCount              int
-	BusyCount                   int
-	OfflineCount                int
-}
+type Dashboard = output.Dashboard
 
 type ShowDashboard struct {
 	tickets   port.TicketRepository
@@ -37,7 +28,7 @@ func NewShowDashboard(tickets port.TicketRepository, customers port.CustomerRepo
 func (s *ShowDashboard) Execute(ctx context.Context, authorization string) (Dashboard, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
-		return Dashboard{}, err
+		return Dashboard{}, asRule(err)
 	}
 	if actor.Role != entity.RoleAdmin {
 		return Dashboard{}, rule.ErrForbidden
@@ -51,15 +42,15 @@ func (s *ShowDashboard) Collect(ctx context.Context) (Dashboard, error) {
 	since := now.Add(-24 * time.Hour)
 	tickets, err := s.tickets.ListForDashboard(ctx, since)
 	if err != nil {
-		return Dashboard{}, err
+		return Dashboard{}, asRule(err)
 	}
 	customers, err := s.customers.List(ctx)
 	if err != nil {
-		return Dashboard{}, err
+		return Dashboard{}, asRule(err)
 	}
 	statuses, err := s.statuses.List(ctx)
 	if err != nil {
-		return Dashboard{}, err
+		return Dashboard{}, asRule(err)
 	}
 	byID := make(map[string]entity.Customer, len(customers))
 	for _, customer := range customers {
@@ -112,28 +103,7 @@ func (s *ShowDashboard) Publish(ctx context.Context, notices Notifier) {
 		log.Printf("現場の数字をまとめられませんでした: %v", err)
 		return
 	}
-	publishAdmins(notices, DashboardMessage(numbers))
-}
-
-func DashboardMessage(numbers Dashboard) map[string]any {
-	return map[string]any{
-		"type":      "dashboard_updated",
-		"dashboard": dashboardPayload(numbers),
-	}
-}
-
-func dashboardPayload(numbers Dashboard) map[string]any {
-	return map[string]any{
-		"waiting_count":                  numbers.WaitingCount,
-		"in_progress_count":              numbers.InProgressCount,
-		"average_handle_minutes":         numbers.AverageHandleMinutes,
-		"average_first_response_minutes": numbers.AverageFirstResponseMinutes,
-		"overdue_count":                  numbers.OverdueCount,
-		"overdue_24h_count":              numbers.Overdue24hCount,
-		"available_count":                numbers.AvailableCount,
-		"busy_count":                     numbers.BusyCount,
-		"offline_count":                  numbers.OfflineCount,
-	}
+	publishAdmins(notices, output.DashboardMessage(numbers))
 }
 
 func elapsedMinutes(from, to time.Time) int {

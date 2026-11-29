@@ -10,7 +10,6 @@ import (
 
 	"escalator/entity"
 	"escalator/port"
-	"escalator/rule"
 )
 
 type agentStatusRepository struct {
@@ -36,7 +35,7 @@ func (r *agentStatusRepository) GoAvailable(ctx context.Context, agentID string,
 			return err
 		}
 		if working > 0 {
-			return rule.ErrCannotBecomeAvailable
+			return port.ErrCannotBecomeAvailable
 		}
 		return setAgentStatus(tx, agentID, entity.AgentAvailable, now)
 	})

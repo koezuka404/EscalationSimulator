@@ -50,7 +50,7 @@ func run() error {
 
 	order, err := redis.Open(cfg.RedisURL)
 	if err != nil {
-		return fmt.Errorf("待ち順の保存先に接続できませんでした: %w", err)
+		return err
 	}
 	defer order.Close()
 

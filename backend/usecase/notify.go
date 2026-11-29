@@ -5,15 +5,10 @@ import (
 	"log"
 
 	"escalator/entity"
+	"escalator/output"
 )
 
-type Message struct {
-	Staff       bool
-	Admins      bool
-	ApplicantID string
-	UserID      string
-	Body        []byte
-}
+type Message = output.Message
 
 type Notifier interface {
 	Send(Message)

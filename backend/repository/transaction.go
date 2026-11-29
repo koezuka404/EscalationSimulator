@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"escalator/entity"
-	"escalator/rule"
+	"escalator/port"
 )
 
 //トランザクションを始める
@@ -40,7 +40,7 @@ func lockTicket(tx *gorm.DB, id string) (ticketRow, error) {
 	var row ticketRow
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ticketRow{}, rule.ErrTicketNotFound
+		return ticketRow{}, port.ErrTicketNotFound
 	}
 	if err != nil {
 		return ticketRow{}, err
@@ -55,14 +55,14 @@ func leaveInProgress(tx *gorm.DB, id string, updates map[string]any) (ticketRow,
 		return ticketRow{}, err
 	}
 	if row.Status != string(entity.TicketInProgress) {
-		return ticketRow{}, rule.ErrNotInProgress
+		return ticketRow{}, port.ErrNotInProgress
 	}
 	result := tx.Model(&ticketRow{}).Where("id = ? AND status = ?", id, string(entity.TicketInProgress)).Updates(updates)
 	if result.Error != nil {
 		return ticketRow{}, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return ticketRow{}, rule.ErrNotInProgress
+		return ticketRow{}, port.ErrNotInProgress
 	}
 	if row.AssigneeID != "" {
 		if err := setAgentAvailable(tx, row.AssigneeID); err != nil {
