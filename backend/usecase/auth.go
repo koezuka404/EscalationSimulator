@@ -343,7 +343,11 @@ func (s *SignUp) Execute(ctx context.Context, name, email, password string) (ent
 		return entity.User{}, asRule(err)
 	}
 	user.PasswordHash = hash
-	return s.users.Save(ctx, user)
+	saved, err := s.users.Save(ctx, user)
+	if err != nil {
+		return entity.User{}, asRule(err)
+	}
+	return saved, nil
 }
 
 type SessionPolicy struct {
