@@ -387,10 +387,10 @@ type severityCall struct {
 }
 
 type memTickets struct {
-	byID     map[string]entity.Ticket
-	saved    []entity.Ticket
-	severity []severityCall
-	released []int
+	byID         map[string]entity.Ticket
+	saved        []entity.Ticket
+	severity     []severityCall
+	released     []int
 	notes        []entity.WorkNote
 	shownNotes   []entity.WorkNote
 	shownChanges []entity.SeverityChange
@@ -398,12 +398,20 @@ type memTickets struct {
 	found        []entity.Ticket
 	lastFilter   port.TicketFilter
 	open         []entity.Ticket
+	dashboard    []entity.Ticket
+	openScores   []int
+	slaMarks     []string
 	findErr      error
 	noteErr      error
 	listErr      error
 	searchErr    error
 	changesErr   error
 	notesErr     error
+	dashboardErr error
+	scoreErr     error
+	scoreMiss    bool
+	markErr      error
+	markOK       bool
 }
 
 func (m *memTickets) Save(ctx context.Context, ticket entity.Ticket) (entity.Ticket, error) {
@@ -433,7 +441,10 @@ func (m *memTickets) ListOpen(ctx context.Context) ([]entity.Ticket, error) {
 	return m.open, nil
 }
 func (m *memTickets) ListForDashboard(ctx context.Context, since time.Time) ([]entity.Ticket, error) {
-	return nil, nil
+	if m.dashboardErr != nil {
+		return nil, m.dashboardErr
+	}
+	return m.dashboard, nil
 }
 func (m *memTickets) ListByCreator(ctx context.Context, createdBy string) ([]entity.Ticket, error) {
 	if m.listErr != nil {
@@ -496,11 +507,22 @@ func (m *memTickets) UpdateSeverity(ctx context.Context, id string, severity, sc
 }
 
 func (m *memTickets) UpdateOpenScore(ctx context.Context, id string, score int, now time.Time) (bool, error) {
+	m.openScores = append(m.openScores, score)
+	if m.scoreErr != nil {
+		return false, m.scoreErr
+	}
+	if m.scoreMiss {
+		return false, nil
+	}
 	return true, nil
 }
 
 func (m *memTickets) MarkSLANotified(ctx context.Context, id string, at time.Time) (bool, error) {
-	return false, nil
+	m.slaMarks = append(m.slaMarks, id)
+	if m.markErr != nil {
+		return false, m.markErr
+	}
+	return m.markOK, nil
 }
 
 func (m *memTickets) Release(ctx context.Context, id string, score int, now time.Time) (entity.Ticket, error) {
@@ -514,13 +536,25 @@ func (m *memTickets) Release(ctx context.Context, id string, score int, now time
 }
 
 type memCustomers struct {
-	byID    map[string]entity.Customer
-	listed  []entity.Customer
-	findErr error
-	listErr error
+	byID      map[string]entity.Customer
+	listed    []entity.Customer
+	saved     []entity.Customer
+	updated   []entity.Customer
+	findErr   error
+	listErr   error
+	saveErr   error
+	updateErr error
 }
 
 func (m *memCustomers) Save(ctx context.Context, customer entity.Customer) (entity.Customer, error) {
+	if m.saveErr != nil {
+		return entity.Customer{}, m.saveErr
+	}
+	if customer.ID == "" {
+		customer.ID = "customer-new"
+	}
+	m.byID[customer.ID] = customer
+	m.saved = append(m.saved, customer)
 	return customer, nil
 }
 func (m *memCustomers) FindByID(ctx context.Context, id string) (entity.Customer, error) {
@@ -547,6 +581,11 @@ func (m *memCustomers) List(ctx context.Context) ([]entity.Customer, error) {
 	return listed, nil
 }
 func (m *memCustomers) Update(ctx context.Context, customer entity.Customer) error {
+	if m.updateErr != nil {
+		return m.updateErr
+	}
+	m.byID[customer.ID] = customer
+	m.updated = append(m.updated, customer)
 	return nil
 }
 

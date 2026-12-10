@@ -24,7 +24,7 @@ func NewCreateTicket(tickets port.TicketRepository, customers port.CustomerRepos
 	return &CreateTicket{tickets: tickets, customers: customers, current: current, queue: queue, notices: notices, audit: audit}
 }
 
-//申請者がチケットを起票し、保存したあと待ち順へ載せる
+// 申請者がチケットを起票し、保存したあと待ち順へ載せる
 func (c *CreateTicket) Execute(ctx context.Context, authorization, title, description, category string, severity int) (entity.Ticket, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
@@ -43,7 +43,7 @@ func (c *CreateTicket) Execute(ctx context.Context, authorization, title, descri
 	return c.CreateFor(ctx, actor.ID, customer, title, description, severity, entity.Category(category))
 }
 
-//所属顧客の点数でチケットを保存し、待ち順へ載せて知らせる
+// 所属顧客の点数でチケットを保存し、待ち順へ載せて知らせる
 func (c *CreateTicket) CreateFor(ctx context.Context, createdBy string, customer entity.Customer, title, description string, severity int, category entity.Category) (entity.Ticket, error) {
 	planScore, err := rule.PlanScore(customer)
 	if err != nil {
@@ -88,7 +88,7 @@ func NewCloseTicket(tickets port.TicketRepository, queue port.TicketQueue, curre
 	return &CloseTicket{tickets: tickets, queue: queue, current: current, notices: notices, audit: audit}
 }
 
-//対応中のチケットを完了にする
+// 対応中のチケットを完了にする
 func (c *CloseTicket) Execute(ctx context.Context, authorization, ticketID, comment string) (entity.Ticket, error) {
 	comment, err := rule.CloseCommentText(comment)
 	if err != nil {
@@ -142,7 +142,7 @@ func NewChangeSeverity(tickets port.TicketRepository, customers port.CustomerRep
 	return &ChangeSeverity{tickets: tickets, customers: customers, current: current, queue: queue, notices: notices, audit: audit}
 }
 
-//緊急度を変え、対応待ちなら待ち順の点数も直す
+// 緊急度を変え、対応待ちなら待ち順の点数も直す
 func (c *ChangeSeverity) Execute(ctx context.Context, authorization, ticketID, reason string, severity int) (entity.Ticket, error) {
 	reason, err := rule.SeverityReason(reason)
 	if err != nil {
@@ -214,7 +214,7 @@ func NewReturnTicketToQueue(tickets port.TicketRepository, customers port.Custom
 	return &ReturnTicketToQueue{tickets: tickets, customers: customers, queue: queue, current: current, notices: notices, audit: audit}
 }
 
-//管理者が担当を外し、対応中のチケットを待ちに戻す
+// 管理者が担当を外し、対応中のチケットを待ちに戻す
 func (r *ReturnTicketToQueue) Execute(ctx context.Context, authorization, ticketID string) (entity.Ticket, error) {
 	actor, err := r.current.Execute(ctx, authorization)
 	if err != nil {
@@ -271,7 +271,7 @@ func NewAddWorkNote(tickets port.TicketRepository, current *CurrentUser) *AddWor
 	return &AddWorkNote{tickets: tickets, current: current}
 }
 
-//対応メモを保存する
+// 対応メモを保存する
 func (a *AddWorkNote) Execute(ctx context.Context, authorization, ticketID, body string) (SavedWorkNote, error) {
 	body, err := rule.WorkNoteText(body)
 	if err != nil {

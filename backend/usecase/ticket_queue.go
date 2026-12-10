@@ -28,7 +28,7 @@ func NewClaimNextTicket(claims port.ClaimStore, queue port.TicketQueue, current 
 	return &ClaimNextTicket{claims: claims, queue: queue, current: current, notices: notices, scores: scores, locks: locks, every: every, audit: audit}
 }
 
-//担当者がいちばん先の対応待ちを引き取る
+// 担当者がいちばん先の対応待ちを引き取る
 func (c *ClaimNextTicket) Execute(ctx context.Context, authorization string) (entity.Ticket, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
@@ -59,7 +59,7 @@ func (c *ClaimNextTicket) Execute(ctx context.Context, authorization string) (en
 	return ticket, nil
 }
 
-//3回担当を付けられなかったとき、対応待ちから待ち順を作り直す
+// 3回担当を付けられなかったとき、対応待ちから待ち順を作り直す
 func (c *ClaimNextTicket) rebuildAfterMismatch(ctx context.Context) {
 	WithPriorityLock(ctx, c.locks, c.every, "待ち順の作り直しは、別のやり直しの途中だったため飛ばしました", func() {
 		if err := c.scores.Rebuild(ctx); err != nil {
@@ -80,7 +80,7 @@ func NewListWaitingTickets(tickets port.TicketRepository, customers port.Custome
 	return &ListWaitingTickets{tickets: tickets, customers: customers, current: current}
 }
 
-//担当者と管理者に、対応待ちを点数の高い順で返す
+// 担当者と管理者に、対応待ちを点数の高い順で返す
 func (l *ListWaitingTickets) Execute(ctx context.Context, authorization string) ([]WaitingTicket, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
@@ -144,7 +144,7 @@ func NewQueueSnapshot(tickets port.TicketRepository, customers port.CustomerRepo
 	return &QueueSnapshot{tickets: tickets, customers: customers, users: users, statuses: statuses}
 }
 
-//つながった担当者と管理者に、今の待ち順と稼働を返す
+// つながった担当者と管理者に、今の待ち順と稼働を返す
 func (s *QueueSnapshot) Execute(ctx context.Context) (QueuePicture, error) {
 	open, err := s.tickets.ListOpen(ctx)
 	if err != nil {

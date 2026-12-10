@@ -28,7 +28,7 @@ func NewChangeAgentStatus(users port.UserRepository, customers port.CustomerRepo
 	return &ChangeAgentStatus{users: users, customers: customers, statuses: statuses, queue: queue, current: current, notices: notices, audit: audit}
 }
 
-//稼働を待機中か離席に切り替える離席なら対応中を待ちに戻す
+// 稼働を待機中か離席に切り替える離席なら対応中を待ちに戻す
 func (c *ChangeAgentStatus) Execute(ctx context.Context, authorization, targetID, rawStatus string) (AgentStatus, error) {
 	next, err := rule.ParseAvailability(rawStatus)
 	if err != nil {
@@ -146,7 +146,7 @@ func NewReleaseDisconnectedAgents(users port.UserRepository, customers port.Cust
 	}
 }
 
-//接続がすべて切れてから一定時間戻らない担当者を離席にし、対応中を待ちに戻す
+// 接続がすべて切れてから一定時間戻らない担当者を離席にし、対応中を待ちに戻す
 func (r *ReleaseDisconnectedAgents) Execute(ctx context.Context) error {
 	due := r.presence.AgentsGoneSince(time.Now().Add(-r.grace))
 	for _, id := range due {

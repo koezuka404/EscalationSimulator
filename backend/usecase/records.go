@@ -18,7 +18,7 @@ func NewConnectionLog(repo port.ConnectionLogRepository) *ConnectionLog {
 	return &ConnectionLog{repo: repo}
 }
 
-//常時接続の記録を1件残す失敗しても、接続はそのままにする
+// 常時接続の記録を1件残す失敗しても、接続はそのままにする
 func (c *ConnectionLog) Save(ctx context.Context, userID, connectionID, eventType, reason, ip string) {
 	if c == nil || c.repo == nil {
 		return
@@ -44,7 +44,7 @@ func NewAuditLog(repo port.AuditRepository) *AuditLog {
 	return &AuditLog{repo: repo}
 }
 
-//操作の記録を残す失敗しても、元の操作は取り消さない
+// 操作の記録を残す失敗しても、元の操作は取り消さない
 func (a *AuditLog) Record(ctx context.Context, userID, action, targetType, targetID, details string) {
 	if a == nil || a.repo == nil {
 		return
@@ -71,7 +71,7 @@ func NewRequestLog(repo port.RequestLogRepository) *RequestLog {
 	return &RequestLog{repo: repo}
 }
 
-//受け付けた操作を1件残す失敗しても、応答は取り消さない
+// 受け付けた操作を1件残す失敗しても、応答は取り消さない
 func (r *RequestLog) Save(ctx context.Context, requestID, userID, method, path string, status, latencyMS int, errorCode string) {
 	if r == nil || r.repo == nil {
 		return

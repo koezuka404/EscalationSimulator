@@ -20,7 +20,7 @@ func NewCreateAgent(users port.UserRepository, current *CurrentUser, password po
 	return &CreateAgent{users: users, current: current, password: password}
 }
 
-//管理者が担当者を登録する
+// 管理者が担当者を登録する
 func (c *CreateAgent) Execute(ctx context.Context, authorization, name, email, password string) (entity.User, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {
@@ -54,7 +54,7 @@ func NewListUsers(users port.UserRepository, current *CurrentUser) *ListUsers {
 	return &ListUsers{users: users, current: current}
 }
 
-//管理者が利用者の一覧を取る
+// 管理者が利用者の一覧を取る
 func (l *ListUsers) Execute(ctx context.Context, authorization string) ([]entity.User, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
@@ -77,7 +77,7 @@ func NewSuspendUser(users port.UserRepository, current *CurrentUser, screens Scr
 	return &SuspendUser{users: users, current: current, screens: screens, audit: audit}
 }
 
-//管理者だけが利用者を停止し、その人の画面の接続を切る
+// 管理者だけが利用者を停止し、その人の画面の接続を切る
 func (s *SuspendUser) Execute(ctx context.Context, authorization, userID string) (entity.User, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
@@ -117,7 +117,7 @@ func NewResumeUser(users port.UserRepository, current *CurrentUser) *ResumeUser 
 	return &ResumeUser{users: users, current: current}
 }
 
-//管理者だけが、停止中の利用者を利用中に戻す
+// 管理者だけが、停止中の利用者を利用中に戻す
 func (r *ResumeUser) Execute(ctx context.Context, authorization, userID string) (entity.User, error) {
 	actor, err := r.current.Execute(ctx, authorization)
 	if err != nil {
@@ -151,7 +151,7 @@ func NewLinkApplicant(users port.UserRepository, customers port.CustomerReposito
 	return &LinkApplicant{users: users, customers: customers, current: current, audit: audit}
 }
 
-//管理者だけが、申請者を顧客に結びつける
+// 管理者だけが、申請者を顧客に結びつける
 func (l *LinkApplicant) Execute(ctx context.Context, authorization, userID, customerID string) (entity.User, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
@@ -195,7 +195,7 @@ func NewDeleteUser(users port.UserRepository, customers port.CustomerRepository,
 	return &DeleteUser{users: users, customers: customers, statuses: statuses, queue: queue, current: current, notices: notices, audit: audit}
 }
 
-//管理者だけが停止中の利用者を削除する
+// 管理者だけが停止中の利用者を削除する
 func (d *DeleteUser) Execute(ctx context.Context, authorization, userID string) (entity.User, error) {
 	actor, err := d.current.Execute(ctx, authorization)
 	if err != nil {
@@ -294,7 +294,7 @@ func NewChangeRole(users port.UserRepository, customers port.CustomerRepository,
 	}
 }
 
-//管理者だけが利用者の役割を変え、担当者を申請者にするときは対応中を先に待ちへ戻す
+// 管理者だけが利用者の役割を変え、担当者を申請者にするときは対応中を先に待ちへ戻す
 func (c *ChangeRole) Execute(ctx context.Context, authorization, userID, role, customerID string) (entity.User, error) {
 	actor, err := c.current.Execute(ctx, authorization)
 	if err != nil {

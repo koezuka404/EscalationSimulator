@@ -42,7 +42,7 @@ func NewLogIn(users port.UserRepository, attempts port.LoginAttemptRepository, s
 	}
 }
 
-//メールアドレスとパスワードを確かめ、ログインする
+// メールアドレスとパスワードを確かめ、ログインする
 func (l *LogIn) Execute(ctx context.Context, email, password string) (LoginResult, error) {
 	now := time.Now()
 	email = normalizeEmail(email)
@@ -151,7 +151,7 @@ func (l *LogIn) rejectStoppedAttempt(ctx context.Context, email, ip string, now 
 	return nil
 }
 
-//メールと接続元の失敗回数を1つ増やす
+// メールと接続元の失敗回数を1つ増やす
 func (l *LogIn) noteFailure(ctx context.Context, email, ip string, now time.Time) (bool, error) {
 	attempt, err := l.attempts.Find(ctx, email, ip)
 	if err != nil {
@@ -174,7 +174,7 @@ func (l *LogIn) noteFailure(ctx context.Context, email, ip string, now time.Time
 	return stopped, nil
 }
 
-//ログインできたメールと接続元の失敗回数を戻す
+// ログインできたメールと接続元の失敗回数を戻す
 func (l *LogIn) clearAttempt(ctx context.Context, email, ip string, now time.Time) error {
 	attempt, err := l.attempts.Find(ctx, email, ip)
 	if err != nil {
@@ -203,7 +203,7 @@ func NewLogOut(sessions port.SessionRepository, secrets port.SecretTokens, audit
 	return &LogOut{secrets: secrets, sessions: sessions, audit: audit}
 }
 
-//再ログイン用の印を無効にする
+// 再ログイン用の印を無効にする
 func (l *LogOut) Execute(ctx context.Context, refreshToken string) error {
 	if refreshToken == "" {
 		return nil
@@ -248,7 +248,7 @@ func NewRefresh(users port.UserRepository, sessions port.SessionRepository, toke
 	}
 }
 
-//再ログイン用の印を新しい印に替え、使い回しを見つけたら画面の接続を切る
+// 再ログイン用の印を新しい印に替え、使い回しを見つけたら画面の接続を切る
 func (r *Refresh) Execute(ctx context.Context, refreshToken string) (LoginResult, error) {
 	if refreshToken == "" {
 		return LoginResult{}, rule.ErrInvalidRefresh
@@ -307,7 +307,7 @@ func NewCurrentUser(users port.UserRepository, tokens port.TokenVerifier) *Curre
 	return &CurrentUser{users: users, tokens: tokens}
 }
 
-//ログイン用トークンから、今の利用者を取る
+// ログイン用トークンから、今の利用者を取る
 func (c *CurrentUser) Execute(ctx context.Context, token string) (entity.User, error) {
 	if token == "" {
 		return entity.User{}, rule.ErrUnauthenticated
@@ -332,7 +332,7 @@ func NewSignUp(users port.UserRepository, password port.PasswordHasher) *SignUp 
 	return &SignUp{users: users, password: password}
 }
 
-//申請者を登録する
+// 申請者を登録する
 func (s *SignUp) Execute(ctx context.Context, name, email, password string) (entity.User, error) {
 	user, err := rule.NewApplicant(name, email, password)
 	if err != nil {

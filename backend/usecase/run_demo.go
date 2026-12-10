@@ -38,12 +38,12 @@ func NewRunDemo(users port.UserRepository, customers port.CustomerRepository, de
 	}
 }
 
-//前回の起動で残った実行中のデモを止める
+// 前回の起動で残った実行中のデモを止める
 func (d *RunDemo) Recover(ctx context.Context) error {
 	return d.demos.CloseInterrupted(ctx, time.Now())
 }
 
-//管理者がデモを始め、間隔をあけて通常の起票と同じ道で問い合わせを作る
+// 管理者がデモを始め、間隔をあけて通常の起票と同じ道で問い合わせを作る
 func (d *RunDemo) Start(ctx context.Context, authorization string, count, intervalSec int, distribution string) (entity.DemoRun, error) {
 	actor, err := d.create.current.Execute(ctx, authorization)
 	if err != nil {
@@ -85,7 +85,7 @@ func (d *RunDemo) Start(ctx context.Context, authorization string, count, interv
 	return run, nil
 }
 
-//実行中のデモを止めるすでに作った問い合わせはそのまま残す
+// 実行中のデモを止めるすでに作った問い合わせはそのまま残す
 func (d *RunDemo) Stop(ctx context.Context, authorization string) (entity.DemoRun, error) {
 	actor, err := d.create.current.Execute(ctx, authorization)
 	if err != nil {

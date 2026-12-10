@@ -24,7 +24,7 @@ func NewListMyTickets(tickets port.TicketRepository, customers port.CustomerRepo
 	return &ListMyTickets{tickets: tickets, customers: customers, users: users, current: current}
 }
 
-//申請者に、自分の起票を更新が新しい順で返す
+// 申請者に、自分の起票を更新が新しい順で返す
 func (l *ListMyTickets) Execute(ctx context.Context, authorization string) ([]MyTicket, error) {
 	actor, err := l.current.Execute(ctx, authorization)
 	if err != nil {
@@ -105,7 +105,7 @@ func NewShowTicket(tickets port.TicketRepository, customers port.CustomerReposit
 	return &ShowTicket{tickets: tickets, customers: customers, users: users, current: current}
 }
 
-//見られる人に、チケットの詳細、対応メモ、緊急度の変更履歴を返す
+// 見られる人に、チケットの詳細、対応メモ、緊急度の変更履歴を返す
 func (s *ShowTicket) Execute(ctx context.Context, authorization, ticketID string) (TicketDetail, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
@@ -206,7 +206,7 @@ func NewSearchTickets(tickets port.TicketRepository, customers port.CustomerRepo
 	return &SearchTickets{tickets: tickets, customers: customers, users: users, current: current}
 }
 
-//管理者に、条件に合うチケットを更新が新しい順で返す
+// 管理者に、条件に合うチケットを更新が新しい順で返す
 func (s *SearchTickets) Execute(ctx context.Context, authorization, status string, severity int, customerID, assigneeID string) ([]FoundTicket, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {

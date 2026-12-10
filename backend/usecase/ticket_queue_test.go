@@ -258,10 +258,11 @@ func (c *memClaims) ClaimNext(ctx context.Context, agentID string, queue port.Ti
 }
 
 type memLock struct {
-	ok       bool
-	err      error
-	key      string
-	unlocked bool
+	ok        bool
+	err       error
+	key       string
+	unlocked  bool
+	unlockErr error
 }
 
 func (l *memLock) TryLock(ctx context.Context, key string, ttl time.Duration) (string, bool, error) {
@@ -277,19 +278,22 @@ func (l *memLock) TryLock(ctx context.Context, key string, ttl time.Duration) (s
 
 func (l *memLock) Unlock(ctx context.Context, key, token string) error {
 	l.unlocked = true
-	return nil
+	return l.unlockErr
 }
 
 type memStatuses struct {
-	items      []port.AgentStatusView
-	err        error
-	offline    []string
-	offlineErr error
-	toRelease  []entity.Ticket
+	items        []port.AgentStatusView
+	err          error
+	offline      []string
+	offlineErr   error
+	available    []string
+	availableErr error
+	toRelease    []entity.Ticket
 }
 
 func (s *memStatuses) GoAvailable(ctx context.Context, agentID string, now time.Time) error {
-	return nil
+	s.available = append(s.available, agentID)
+	return s.availableErr
 }
 
 func (s *memStatuses) GoOffline(ctx context.Context, agentID string, now time.Time, scoreOf func(entity.Ticket) (int, error)) ([]entity.Ticket, error) {

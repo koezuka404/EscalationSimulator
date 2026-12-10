@@ -261,17 +261,19 @@ func sameAuthError(t *testing.T, got, want error) {
 }
 
 type authUsers struct {
-	byEmail     map[string]entity.User
-	byID        map[string]entity.User
-	loginStates []entity.User
-	bumped      []string
-	saveErr     error
-	lookedUp    bool
+	byEmail         map[string]entity.User
+	byID            map[string]entity.User
+	loginStates     []entity.User
+	bumped          []string
+	saveErr         error
+	lookedUp        bool
 	names           map[string]string
 	namesErr        error
 	askedIDs        []string
 	listed          []entity.User
 	listErr         error
+	applicants      []entity.User
+	applicantsErr   error
 	statusErr       error
 	customerErr     error
 	roleErr         error
@@ -373,14 +375,19 @@ func (u *authUsers) ListNames(ctx context.Context, ids []string) (map[string]str
 	}
 	return map[string]string{}, nil
 }
-func (u *authUsers) ListApplicants(ctx context.Context) ([]entity.User, error) { return nil, nil }
+func (u *authUsers) ListApplicants(ctx context.Context) ([]entity.User, error) {
+	if u.applicantsErr != nil {
+		return nil, u.applicantsErr
+	}
+	return u.applicants, nil
+}
 func (u *authUsers) List(ctx context.Context) ([]entity.User, error) {
 	if u.listErr != nil {
 		return nil, u.listErr
 	}
 	return u.listed, nil
 }
-func (u *authUsers) Count(ctx context.Context) (int, error)                    { return 0, nil }
+func (u *authUsers) Count(ctx context.Context) (int, error) { return 0, nil }
 
 type memAttempts struct {
 	byKey map[string]entity.LoginAttempt
@@ -476,9 +483,13 @@ func (s *seqSecrets) Hash(raw string) string {
 
 type memAudit struct {
 	entries []entity.AuditEntry
+	err     error
 }
 
 func (m *memAudit) Save(ctx context.Context, entry entity.AuditEntry) error {
+	if m.err != nil {
+		return m.err
+	}
 	m.entries = append(m.entries, entry)
 	return nil
 }
