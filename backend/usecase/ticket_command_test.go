@@ -391,9 +391,19 @@ type memTickets struct {
 	saved    []entity.Ticket
 	severity []severityCall
 	released []int
-	notes    []entity.WorkNote
-	findErr  error
-	noteErr  error
+	notes        []entity.WorkNote
+	shownNotes   []entity.WorkNote
+	shownChanges []entity.SeverityChange
+	mine         []entity.Ticket
+	found        []entity.Ticket
+	lastFilter   port.TicketFilter
+	open         []entity.Ticket
+	findErr      error
+	noteErr      error
+	listErr      error
+	searchErr    error
+	changesErr   error
+	notesErr     error
 }
 
 func (m *memTickets) Save(ctx context.Context, ticket entity.Ticket) (entity.Ticket, error) {
@@ -416,18 +426,39 @@ func (m *memTickets) FindByID(ctx context.Context, id string) (entity.Ticket, er
 	return ticket, nil
 }
 
-func (m *memTickets) ListOpen(ctx context.Context) ([]entity.Ticket, error) { return nil, nil }
+func (m *memTickets) ListOpen(ctx context.Context) ([]entity.Ticket, error) {
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
+	return m.open, nil
+}
 func (m *memTickets) ListForDashboard(ctx context.Context, since time.Time) ([]entity.Ticket, error) {
 	return nil, nil
 }
 func (m *memTickets) ListByCreator(ctx context.Context, createdBy string) ([]entity.Ticket, error) {
-	return nil, nil
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
+	mine := make([]entity.Ticket, 0, len(m.mine))
+	for _, ticket := range m.mine {
+		if ticket.CreatedBy == createdBy {
+			mine = append(mine, ticket)
+		}
+	}
+	return mine, nil
 }
 func (m *memTickets) Search(ctx context.Context, filter port.TicketFilter) ([]entity.Ticket, error) {
-	return nil, nil
+	m.lastFilter = filter
+	if m.searchErr != nil {
+		return nil, m.searchErr
+	}
+	return m.found, nil
 }
 func (m *memTickets) ListSeverityChanges(ctx context.Context, ticketID string) ([]entity.SeverityChange, error) {
-	return nil, nil
+	if m.changesErr != nil {
+		return nil, m.changesErr
+	}
+	return m.shownChanges, nil
 }
 
 func (m *memTickets) AddWorkNote(ctx context.Context, ticketID, userID, body string, createdAt time.Time) (entity.WorkNote, error) {
@@ -440,7 +471,10 @@ func (m *memTickets) AddWorkNote(ctx context.Context, ticketID, userID, body str
 }
 
 func (m *memTickets) ListWorkNotes(ctx context.Context, ticketID string) ([]entity.WorkNote, error) {
-	return nil, nil
+	if m.notesErr != nil {
+		return nil, m.notesErr
+	}
+	return m.shownNotes, nil
 }
 
 func (m *memTickets) Close(ctx context.Context, id, comment string, closedAt time.Time) (entity.Ticket, error) {
@@ -462,7 +496,7 @@ func (m *memTickets) UpdateSeverity(ctx context.Context, id string, severity, sc
 }
 
 func (m *memTickets) UpdateOpenScore(ctx context.Context, id string, score int, now time.Time) (bool, error) {
-	return false, nil
+	return true, nil
 }
 
 func (m *memTickets) MarkSLANotified(ctx context.Context, id string, at time.Time) (bool, error) {
@@ -481,7 +515,9 @@ func (m *memTickets) Release(ctx context.Context, id string, score int, now time
 
 type memCustomers struct {
 	byID    map[string]entity.Customer
+	listed  []entity.Customer
 	findErr error
+	listErr error
 }
 
 func (m *memCustomers) Save(ctx context.Context, customer entity.Customer) (entity.Customer, error) {
@@ -497,16 +533,31 @@ func (m *memCustomers) FindByID(ctx context.Context, id string) (entity.Customer
 	}
 	return customer, nil
 }
-func (m *memCustomers) List(ctx context.Context) ([]entity.Customer, error) { return nil, nil }
+func (m *memCustomers) List(ctx context.Context) ([]entity.Customer, error) {
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
+	if m.listed != nil {
+		return m.listed, nil
+	}
+	listed := make([]entity.Customer, 0, len(m.byID))
+	for _, customer := range m.byID {
+		listed = append(listed, customer)
+	}
+	return listed, nil
+}
 func (m *memCustomers) Update(ctx context.Context, customer entity.Customer) error {
 	return nil
 }
 
 type memQueue struct {
-	enqueued   []queuedItem
-	removed    []string
-	enqueueErr error
-	removeErr  error
+	enqueued       []queuedItem
+	removed        []string
+	replacedIDs    []string
+	replacedScores []int
+	enqueueErr     error
+	removeErr      error
+	replaceErr     error
 }
 
 func (q *memQueue) Enqueue(ctx context.Context, ticketID string, score int) error {
@@ -528,6 +579,11 @@ func (q *memQueue) Remove(ctx context.Context, ticketID string) error {
 	return nil
 }
 func (q *memQueue) Replace(ctx context.Context, ticketIDs []string, scores []int) error {
+	if q.replaceErr != nil {
+		return q.replaceErr
+	}
+	q.replacedIDs = append([]string{}, ticketIDs...)
+	q.replacedScores = append([]int{}, scores...)
 	return nil
 }
 

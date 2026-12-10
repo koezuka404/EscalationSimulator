@@ -38,7 +38,11 @@ func (c *CreateAgent) Execute(ctx context.Context, authorization, name, email, p
 		return entity.User{}, asRule(err)
 	}
 	user.PasswordHash = hash
-	return c.users.SaveAgent(ctx, user)
+	saved, err := c.users.SaveAgent(ctx, user)
+	if err != nil {
+		return entity.User{}, asRule(err)
+	}
+	return saved, nil
 }
 
 type ListUsers struct {

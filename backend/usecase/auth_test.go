@@ -267,6 +267,19 @@ type authUsers struct {
 	bumped      []string
 	saveErr     error
 	lookedUp    bool
+	names           map[string]string
+	namesErr        error
+	askedIDs        []string
+	listed          []entity.User
+	listErr         error
+	statusErr       error
+	customerErr     error
+	roleErr         error
+	deleteErr       error
+	updatedStatus   []entity.User
+	updatedCustomer []entity.User
+	updatedRole     []entity.User
+	deleted         []entity.User
 }
 
 func (u *authUsers) Save(ctx context.Context, user entity.User) (entity.User, error) {
@@ -309,10 +322,41 @@ func (u *authUsers) UpdateLoginState(ctx context.Context, user entity.User) erro
 	return nil
 }
 
-func (u *authUsers) UpdateCustomer(ctx context.Context, user entity.User) error { return nil }
-func (u *authUsers) UpdateStatus(ctx context.Context, user entity.User) error   { return nil }
-func (u *authUsers) UpdateRole(ctx context.Context, user entity.User) error     { return nil }
-func (u *authUsers) MarkDeleted(ctx context.Context, user entity.User) error    { return nil }
+func (u *authUsers) UpdateCustomer(ctx context.Context, user entity.User) error {
+	if u.customerErr != nil {
+		return u.customerErr
+	}
+	u.byID[user.ID] = user
+	u.updatedCustomer = append(u.updatedCustomer, user)
+	return nil
+}
+
+func (u *authUsers) UpdateStatus(ctx context.Context, user entity.User) error {
+	if u.statusErr != nil {
+		return u.statusErr
+	}
+	u.byID[user.ID] = user
+	u.updatedStatus = append(u.updatedStatus, user)
+	return nil
+}
+
+func (u *authUsers) UpdateRole(ctx context.Context, user entity.User) error {
+	if u.roleErr != nil {
+		return u.roleErr
+	}
+	u.byID[user.ID] = user
+	u.updatedRole = append(u.updatedRole, user)
+	return nil
+}
+
+func (u *authUsers) MarkDeleted(ctx context.Context, user entity.User) error {
+	if u.deleteErr != nil {
+		return u.deleteErr
+	}
+	u.byID[user.ID] = user
+	u.deleted = append(u.deleted, user)
+	return nil
+}
 
 func (u *authUsers) BumpAuthVersion(ctx context.Context, id string) error {
 	u.bumped = append(u.bumped, id)
@@ -320,10 +364,22 @@ func (u *authUsers) BumpAuthVersion(ctx context.Context, id string) error {
 }
 
 func (u *authUsers) ListNames(ctx context.Context, ids []string) (map[string]string, error) {
-	return nil, nil
+	u.askedIDs = append([]string{}, ids...)
+	if u.namesErr != nil {
+		return nil, u.namesErr
+	}
+	if u.names != nil {
+		return u.names, nil
+	}
+	return map[string]string{}, nil
 }
 func (u *authUsers) ListApplicants(ctx context.Context) ([]entity.User, error) { return nil, nil }
-func (u *authUsers) List(ctx context.Context) ([]entity.User, error)           { return nil, nil }
+func (u *authUsers) List(ctx context.Context) ([]entity.User, error) {
+	if u.listErr != nil {
+		return nil, u.listErr
+	}
+	return u.listed, nil
+}
 func (u *authUsers) Count(ctx context.Context) (int, error)                    { return 0, nil }
 
 type memAttempts struct {
