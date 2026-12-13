@@ -412,9 +412,16 @@ type memTickets struct {
 	scoreMiss    bool
 	markErr      error
 	markOK       bool
+	saveErr      error
+	closeErr     error
+	severityErr  error
+	releaseErr   error
 }
 
 func (m *memTickets) Save(ctx context.Context, ticket entity.Ticket) (entity.Ticket, error) {
+	if m.saveErr != nil {
+		return entity.Ticket{}, m.saveErr
+	}
 	if ticket.ID == "" {
 		ticket.ID = "ticket-1"
 	}
@@ -489,6 +496,9 @@ func (m *memTickets) ListWorkNotes(ctx context.Context, ticketID string) ([]enti
 }
 
 func (m *memTickets) Close(ctx context.Context, id, comment string, closedAt time.Time) (entity.Ticket, error) {
+	if m.closeErr != nil {
+		return entity.Ticket{}, m.closeErr
+	}
 	ticket := m.byID[id]
 	ticket.Status = entity.TicketClosed
 	ticket.CloseComment = comment

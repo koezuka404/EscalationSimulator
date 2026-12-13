@@ -278,6 +278,11 @@ type authUsers struct {
 	customerErr     error
 	roleErr         error
 	deleteErr       error
+	findErr         error
+	findCalls       int
+	failAfter       int
+	loginStateErr   error
+	bumpErr         error
 	updatedStatus   []entity.User
 	updatedCustomer []entity.User
 	updatedRole     []entity.User
@@ -301,6 +306,16 @@ func (u *authUsers) SaveAgent(ctx context.Context, user entity.User) (entity.Use
 }
 
 func (u *authUsers) FindByID(ctx context.Context, id string) (entity.User, error) {
+	u.findCalls++
+	if u.failAfter > 0 && u.findCalls >= u.failAfter {
+		if u.findErr != nil {
+			return entity.User{}, u.findErr
+		}
+		return entity.User{}, errors.New("user")
+	}
+	if u.failAfter == 0 && u.findErr != nil {
+		return entity.User{}, u.findErr
+	}
 	user, ok := u.byID[id]
 	if !ok {
 		return entity.User{}, port.ErrUserNotFound
@@ -310,6 +325,9 @@ func (u *authUsers) FindByID(ctx context.Context, id string) (entity.User, error
 
 func (u *authUsers) FindByEmail(ctx context.Context, email string) (entity.User, error) {
 	u.lookedUp = true
+	if u.findErr != nil {
+		return entity.User{}, u.findErr
+	}
 	user, ok := u.byEmail[email]
 	if !ok {
 		return entity.User{}, port.ErrUserNotFound
@@ -318,6 +336,9 @@ func (u *authUsers) FindByEmail(ctx context.Context, email string) (entity.User,
 }
 
 func (u *authUsers) UpdateLoginState(ctx context.Context, user entity.User) error {
+	if u.loginStateErr != nil {
+		return u.loginStateErr
+	}
 	u.byEmail[user.Email] = user
 	u.byID[user.ID] = user
 	u.loginStates = append(u.loginStates, user)
@@ -361,6 +382,9 @@ func (u *authUsers) MarkDeleted(ctx context.Context, user entity.User) error {
 }
 
 func (u *authUsers) BumpAuthVersion(ctx context.Context, id string) error {
+	if u.bumpErr != nil {
+		return u.bumpErr
+	}
 	u.bumped = append(u.bumped, id)
 	return nil
 }
@@ -390,15 +414,32 @@ func (u *authUsers) List(ctx context.Context) ([]entity.User, error) {
 func (u *authUsers) Count(ctx context.Context) (int, error) { return 0, nil }
 
 type memAttempts struct {
-	byKey map[string]entity.LoginAttempt
-	saved []entity.LoginAttempt
+	byKey     map[string]entity.LoginAttempt
+	saved     []entity.LoginAttempt
+	findErr   error
+	saveErr   error
+	findCalls int
+	failAfter int
 }
 
 func (a *memAttempts) Find(ctx context.Context, email, ip string) (entity.LoginAttempt, error) {
+	a.findCalls++
+	if a.failAfter > 0 && a.findCalls >= a.failAfter {
+		if a.findErr != nil {
+			return entity.LoginAttempt{}, a.findErr
+		}
+		return entity.LoginAttempt{}, errors.New("attempt")
+	}
+	if a.failAfter == 0 && a.findErr != nil {
+		return entity.LoginAttempt{}, a.findErr
+	}
 	return a.byKey[attemptKey(email, ip)], nil
 }
 
 func (a *memAttempts) Save(ctx context.Context, attempt entity.LoginAttempt) error {
+	if a.saveErr != nil {
+		return a.saveErr
+	}
 	a.byKey[attemptKey(attempt.Email, attempt.IPAddress)] = attempt
 	a.saved = append(a.saved, attempt)
 	return nil
@@ -412,14 +453,23 @@ type memSessions struct {
 	reused      bool
 	rotatedHash string
 	findErr     error
+	saveErr     error
+	revokeErr   error
+	rotateErr   error
 }
 
 func (s *memSessions) Save(ctx context.Context, session entity.Session) error {
+	if s.saveErr != nil {
+		return s.saveErr
+	}
 	s.saved = append(s.saved, session)
 	return nil
 }
 
 func (s *memSessions) RevokeByHash(ctx context.Context, tokenHash string) error {
+	if s.revokeErr != nil {
+		return s.revokeErr
+	}
 	s.revoked = append(s.revoked, tokenHash)
 	return nil
 }
@@ -433,14 +483,21 @@ func (s *memSessions) FindUserIDByHash(ctx context.Context, tokenHash string) (s
 
 func (s *memSessions) Rotate(ctx context.Context, oldHash string, next entity.Session, now time.Time) (string, bool, error) {
 	s.rotatedHash = oldHash
+	if s.rotateErr != nil {
+		return "", false, s.rotateErr
+	}
 	return s.rotateUser, s.reused, nil
 }
 
 type plainPassword struct {
-	called bool
+	called  bool
+	hashErr error
 }
 
 func (p *plainPassword) Hash(password string) (string, error) {
+	if p.hashErr != nil {
+		return "", p.hashErr
+	}
 	return "hash:" + password, nil
 }
 
@@ -449,9 +506,14 @@ func (p *plainPassword) Matches(hash, password string) bool {
 	return hash == "hash:"+password
 }
 
-type fixedTokens struct{}
+type fixedTokens struct {
+	issueErr error
+}
 
-func (fixedTokens) Issue(userID string, authVersion int, now time.Time) (string, time.Time, error) {
+func (t fixedTokens) Issue(userID string, authVersion int, now time.Time) (string, time.Time, error) {
+	if t.issueErr != nil {
+		return "", time.Time{}, t.issueErr
+	}
 	return "access-" + userID + "-" + strconv.Itoa(authVersion), now.Add(time.Minute), nil
 }
 
@@ -468,11 +530,19 @@ func (fixedTokens) Parse(raw string) (string, int, error) {
 }
 
 type seqSecrets struct {
-	n int
+	n      int
+	failOn int
+	fail   error
 }
 
 func (s *seqSecrets) New() (string, string, error) {
 	s.n++
+	if s.failOn > 0 && s.n == s.failOn {
+		if s.fail != nil {
+			return "", "", s.fail
+		}
+		return "", "", errors.New("secret")
+	}
 	raw := "raw-" + strconv.Itoa(s.n)
 	return raw, "hash-" + raw, nil
 }
