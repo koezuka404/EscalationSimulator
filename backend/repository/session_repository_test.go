@@ -87,6 +87,30 @@ func TestSessionRefresh(t *testing.T) {
 	}
 }
 
+func TestSessionRevokeByHash(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewSessionRepository(db)
+	ctx := context.Background()
+	if err := repo.RevokeByHash(ctx, "missing"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, entity.Session{
+		UserID: "user-1", TokenHash: "hash-1", FamilyID: "family-1", ExpiresAt: time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row := sessionByHash(t, db, "hash-1")
+	if row.ID == "" || row.Revoked {
+		t.Fatalf("印を作っていない: %+v", row)
+	}
+	if err := repo.RevokeByHash(ctx, "hash-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !sessionByHash(t, db, "hash-1").Revoked {
+		t.Fatal("印を無効にしていない")
+	}
+}
+
 func sessionByHash(t *testing.T, db *gorm.DB, hash string) sessionRow {
 	t.Helper()
 	var row sessionRow

@@ -125,17 +125,141 @@ func TestClaimNext(t *testing.T) {
 	})
 }
 
+func TestClaimNextAssignsOpenTicket(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	claims := NewClaimRepository(db)
+	tickets := NewTicketRepository(db)
+	customers := NewCustomerRepository(db)
+	if _, err := customers.Save(ctx, entity.Customer{ID: "customer-1", Name: "無料", Plan: entity.PlanFree, SLAMinutes: 45}); err != nil {
+		t.Fatal(err)
+	}
+	open := sampleTicket("ticket-1", entity.TicketOpen)
+	if _, err := tickets.Save(ctx, open); err != nil {
+		t.Fatal(err)
+	}
+	var sawSLA int
+	queue := &scriptQueue{items: []scriptPop{{id: "ticket-1", score: 10}}}
+	got, err := claims.ClaimNext(ctx, "agent-1", queue, func(createdAt time.Time, slaMinutes int, now time.Time) bool {
+		sawSLA = slaMinutes
+		return createdAt.Equal(open.CreatedAt)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != entity.TicketInProgress || got.AssigneeID != "agent-1" || got.ClaimedAt.IsZero() || got.FirstClaimedAt.IsZero() || got.OverdueClaimedAt.IsZero() {
+		t.Fatalf("担当が付いていない: %+v", got)
+	}
+	if sawSLA != 45 {
+		t.Fatalf("約束時間が違う: %d", sawSLA)
+	}
+	var status agentStatusRow
+	if err := db.First(&status, "user_id = ?", "agent-1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != string(entity.AgentBusy) {
+		t.Fatalf("対応中にしていない: %+v", status)
+	}
+
+	preset := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	again := sampleTicket("ticket-2", entity.TicketOpen)
+	if _, err := tickets.Save(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&ticketRow{}).Where("id = ?", "ticket-2").Update("first_claimed_at", preset).Error; err != nil {
+		t.Fatal(err)
+	}
+	queue = &scriptQueue{items: []scriptPop{{id: "ticket-2", score: 8}}}
+	got, err = claims.ClaimNext(ctx, "agent-2", queue, func(time.Time, int, time.Time) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.FirstClaimedAt.Equal(preset) || !got.OverdueClaimedAt.IsZero() || got.AssigneeID != "agent-2" {
+		t.Fatalf("2件目の担当時刻が違う: %+v", got)
+	}
+}
+
+func TestClaimNextRejectsBrokenQueue(t *testing.T) {
+	db := openTestDB(t)
+	claims := NewClaimRepository(db)
+	if err := db.Create(&agentStatusRow{
+		UserID: "agent-1", Status: string(entity.AgentAvailable), UpdatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	queue := &scriptQueue{popErr: errors.New("queue down")}
+	_, err := claims.ClaimNext(context.Background(), "agent-1", queue, nil)
+	if !errors.Is(err, port.ErrQueueUnavailable) {
+		t.Fatalf("got %v, want %v", err, port.ErrQueueUnavailable)
+	}
+	var status agentStatusRow
+	if err := db.First(&status, "user_id = ?", "agent-1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != string(entity.AgentAvailable) {
+		t.Fatalf("待ち順の障害で稼働を変えている: %+v", status)
+	}
+}
+
+func TestClaimNextPutsTicketBackWhenSaveFails(t *testing.T) {
+	db := openTestDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	claims := NewClaimRepository(db)
+	tickets := NewTicketRepository(db)
+	if err := db.Create(&agentStatusRow{
+		UserID: "agent-1", Status: string(entity.AgentAvailable), UpdatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tickets.Save(ctx, sampleTicket("ticket-1", entity.TicketOpen)); err != nil {
+		t.Fatal(err)
+	}
+	queue := &scriptQueue{
+		items:      []scriptPop{{id: "ticket-1", score: 12}},
+		enqueueErr: errors.New("back"),
+		onPop:      cancel,
+	}
+	_, err := claims.ClaimNext(ctx, "agent-1", queue, nil)
+	if err == nil {
+		t.Fatal("保存に失敗していない")
+	}
+	if len(queue.enqueued) != 1 || queue.enqueued[0].id != "ticket-1" || queue.enqueued[0].score != 12 {
+		t.Fatalf("待ち順へ戻していない: %+v", queue.enqueued)
+	}
+	got, err := tickets.FindByID(context.Background(), "ticket-1")
+	if err != nil || got.Status != entity.TicketOpen || got.AssigneeID != "" {
+		t.Fatalf("失敗した担当が残っている: %+v %v", got, err)
+	}
+	var status agentStatusRow
+	if err := db.First(&status, "user_id = ?", "agent-1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != string(entity.AgentAvailable) {
+		t.Fatalf("失敗した担当で稼働を変えている: %+v", status)
+	}
+}
+
 type scriptPop struct {
 	id    string
 	score int
 }
 
 type scriptQueue struct {
-	items  []scriptPop
-	popped []string
+	items      []scriptPop
+	popped     []string
+	popErr     error
+	enqueueErr error
+	enqueued   []scriptPop
+	onPop      func()
 }
 
 func (q *scriptQueue) PopMax(ctx context.Context) (string, int, bool, error) {
+	if q.onPop != nil {
+		q.onPop()
+	}
+	if q.popErr != nil {
+		return "", 0, false, q.popErr
+	}
 	if len(q.items) == 0 {
 		return "", 0, false, nil
 	}
@@ -145,8 +269,11 @@ func (q *scriptQueue) PopMax(ctx context.Context) (string, int, bool, error) {
 	return next.id, next.score, true, nil
 }
 
-func (q *scriptQueue) Enqueue(ctx context.Context, ticketID string, score int) error { return nil }
-func (q *scriptQueue) Remove(ctx context.Context, ticketID string) error             { return nil }
+func (q *scriptQueue) Enqueue(ctx context.Context, ticketID string, score int) error {
+	q.enqueued = append(q.enqueued, scriptPop{id: ticketID, score: score})
+	return q.enqueueErr
+}
+func (q *scriptQueue) Remove(ctx context.Context, ticketID string) error { return nil }
 func (q *scriptQueue) Replace(ctx context.Context, ticketIDs []string, scores []int) error {
 	return nil
 }

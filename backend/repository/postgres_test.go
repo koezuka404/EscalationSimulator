@@ -2,11 +2,16 @@ package repository
 
 import (
 	"os"
+	"sync"
 	"testing"
 
 	"gorm.io/gorm"
+)
 
-	"escalator/db"
+var (
+	testConnOnce sync.Once
+	testConn     *gorm.DB
+	testConnErr  error
 )
 
 func openTestDB(t *testing.T) *gorm.DB {
@@ -15,12 +20,13 @@ func openTestDB(t *testing.T) *gorm.DB {
 	if raw == "" {
 		t.Skip("TEST_DATABASE_URL が無い")
 	}
-	conn, err := Connect(raw)
-	if err != nil {
-		t.Fatal(err)
+	testConnOnce.Do(func() {
+		testConn, testConnErr = Connect(raw)
+	})
+	if testConnErr != nil {
+		t.Fatal(testConnErr)
 	}
-	t.Cleanup(func() { db.Close(conn) })
-	err = conn.Exec(`TRUNCATE TABLE
+	err := testConn.Exec(`TRUNCATE TABLE
 		ticket_comments,
 		ticket_severity_histories,
 		tickets,
@@ -37,5 +43,5 @@ func openTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return conn
+	return testConn
 }

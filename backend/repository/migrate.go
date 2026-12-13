@@ -7,41 +7,27 @@ import (
 )
 
 func Migrate(db *gorm.DB) error {
-	if err := MigrateCustomers(db); err != nil {
-		return fmt.Errorf("顧客用のテーブルを作成できませんでした: %w", err)
+	steps := []struct {
+		migrate func(*gorm.DB) error
+		what    string
+	}{
+		{MigrateCustomers, "顧客用のテーブルを作成できませんでした"},
+		{MigrateUsers, "利用者用のテーブルを作成できませんでした"},
+		{MigrateSessions, "ログイン用のテーブルを作成できませんでした"},
+		{MigrateTickets, "チケット用のテーブルを作成できませんでした"},
+		{MigrateSeverityHistories, "緊急度の履歴用のテーブルを作成できませんでした"},
+		{MigrateWorkNotes, "対応メモ用のテーブルを作成できませんでした"},
+		{MigrateAgentStatuses, "担当者の稼働用のテーブルを作成できませんでした"},
+		{MigrateDemoRuns, "デモ用のテーブルを作成できませんでした"},
+		{MigrateAuditLogs, "操作の記録用のテーブルを作成できませんでした"},
+		{MigrateRequestLogs, "受け付けた操作の記録用のテーブルを作成できませんでした"},
+		{MigrateConnectionLogs, "常時接続の記録用のテーブルを作成できませんでした"},
+		{MigrateLoginAttempts, "ログイン失敗の記録用のテーブルを作成できませんでした"},
 	}
-	if err := MigrateUsers(db); err != nil {
-		return fmt.Errorf("利用者用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateSessions(db); err != nil {
-		return fmt.Errorf("ログイン用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateTickets(db); err != nil {
-		return fmt.Errorf("チケット用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateSeverityHistories(db); err != nil {
-		return fmt.Errorf("緊急度の履歴用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateWorkNotes(db); err != nil {
-		return fmt.Errorf("対応メモ用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateAgentStatuses(db); err != nil {
-		return fmt.Errorf("担当者の稼働用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateDemoRuns(db); err != nil {
-		return fmt.Errorf("デモ用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateAuditLogs(db); err != nil {
-		return fmt.Errorf("操作の記録用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateRequestLogs(db); err != nil {
-		return fmt.Errorf("受け付けた操作の記録用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateConnectionLogs(db); err != nil {
-		return fmt.Errorf("常時接続の記録用のテーブルを作成できませんでした: %w", err)
-	}
-	if err := MigrateLoginAttempts(db); err != nil {
-		return fmt.Errorf("ログイン失敗の記録用のテーブルを作成できませんでした: %w", err)
+	for _, step := range steps {
+		if err := step.migrate(db); err != nil {
+			return fmt.Errorf("%s: %w", step.what, err)
+		}
 	}
 	return nil
 }
