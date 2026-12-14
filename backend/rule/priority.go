@@ -4,7 +4,7 @@ import "time"
 
 const waitMinutesCap = 99
 
-//緊急度、プラン、超過、待ち時間から点数を返す
+// 緊急度、プラン、超過、待ち時間から点数を返す
 func PriorityScore(severity, planScore int, createdAt, now time.Time, slaMinutes int, assigned bool) (int, error) {
 	if severity < 1 || severity > 4 {
 		return 0, ErrInvalidSeverity
@@ -26,7 +26,7 @@ func PriorityScore(severity, planScore int, createdAt, now time.Time, slaMinutes
 	return severity*1_000_000 + overdue*10_000 + planScore*100 + waited, nil
 }
 
-//点数が同じとき、作った時刻が早い方を先にする
+// 点数が同じとき、作った時刻が早い方を先にする
 func SameScoreFirst(createdA time.Time, idA string, createdB time.Time, idB string) bool {
 	if createdA.Before(createdB) {
 		return true
@@ -37,7 +37,7 @@ func SameScoreFirst(createdA time.Time, idA string, createdB time.Time, idB stri
 	return idA < idB
 }
 
-//点数が高い方を先にし、同じ点数は作った時刻が早い方を先にする
+// 点数が高い方を先にし、同じ点数は作った時刻が早い方を先にする
 func WaitingFirst(scoreA int, createdA time.Time, idA string, scoreB int, createdB time.Time, idB string) bool {
 	if scoreA != scoreB {
 		return scoreA > scoreB
@@ -45,7 +45,7 @@ func WaitingFirst(scoreA int, createdA time.Time, idA string, scoreB int, create
 	return SameScoreFirst(createdA, idA, createdB, idB)
 }
 
-//待ち時間と、約束時間までの残り、超過を返す
+// 待ち時間と、約束時間までの残り、超過を返す
 func SLAProgress(createdAt, now time.Time, slaMinutes int, assigned bool) (waited, remaining, overdueMinutes int, overdue bool) {
 	waited = elapsedMinutes(createdAt, now)
 	if slaMinutes < 1 {
@@ -61,9 +61,5 @@ func elapsedMinutes(createdAt, now time.Time) int {
 	if !now.After(createdAt) {
 		return 0
 	}
-	minutes := int(now.Sub(createdAt).Minutes())
-	if minutes < 0 {
-		return 0
-	}
-	return minutes
+	return int(now.Sub(createdAt).Minutes())
 }

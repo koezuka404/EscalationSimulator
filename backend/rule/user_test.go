@@ -89,6 +89,7 @@ func TestSuspendResumeDelete(t *testing.T) {
 	}
 	sameError(t, func() error { _, err := Resume(resumed); return err }(), ErrAlreadyActive)
 	sameError(t, func() error { _, err := Resume(entity.User{Status: entity.StatusDeleted}); return err }(), ErrUserNotFound)
+	sameError(t, func() error { _, err := Resume(entity.User{Status: "invited"}); return err }(), ErrUserNotFound)
 
 	sameError(t, func() error { _, err := Delete(active); return err }(), ErrDeleteOnlySuspended)
 	sameError(t, func() error { _, err := Delete(entity.User{ID: "user-1", Status: entity.StatusDeleted}); return err }(), ErrUserNotFound)
@@ -100,7 +101,10 @@ func TestSuspendResumeDelete(t *testing.T) {
 
 func TestChangeRole(t *testing.T) {
 	agent := entity.User{Role: entity.RoleAgent, Status: entity.StatusActive, CustomerID: "old", AuthVersion: 1}
-	sameError(t, func() error { _, err := ChangeRole(entity.User{Status: entity.StatusDeleted}, entity.RoleAgent, ""); return err }(), ErrUserNotFound)
+	sameError(t, func() error {
+		_, err := ChangeRole(entity.User{Status: entity.StatusDeleted}, entity.RoleAgent, "")
+		return err
+	}(), ErrUserNotFound)
 	sameError(t, func() error { _, err := ChangeRole(agent, "staff", ""); return err }(), ErrInvalidRole)
 	sameError(t, func() error { _, err := ChangeRole(agent, entity.RoleAgent, ""); return err }(), ErrRoleSame)
 	sameError(t, func() error { _, err := ChangeRole(agent, entity.RoleApplicant, " "); return err }(), ErrApplicantNeedsCustomer)

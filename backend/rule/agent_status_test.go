@@ -34,4 +34,10 @@ func TestCanSetAvailability(t *testing.T) {
 	if err != nil || got != entity.AgentOffline {
 		t.Fatalf("離席を読めなかった: %q %v", got, err)
 	}
+	got, err = ParseAvailability(string(entity.AgentAvailable))
+	if err != nil || got != entity.AgentAvailable {
+		t.Fatalf("待機中を読めなかった: %q %v", got, err)
+	}
+	_, err = ParseAvailability("busy")
+	sameError(t, err, ErrInvalidAvailability)
 }

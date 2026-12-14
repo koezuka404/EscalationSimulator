@@ -69,6 +69,40 @@ func TestPriorityDecisionTable(t *testing.T) {
 	}
 }
 
+func TestPriorityScoreRejectsBadInputs(t *testing.T) {
+	now := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
+	sameError(t, func() error { _, err := PriorityScore(0, 1, now, now, 60, false); return err }(), ErrInvalidSeverity)
+	sameError(t, func() error { _, err := PriorityScore(5, 1, now, now, 60, false); return err }(), ErrInvalidSeverity)
+	sameError(t, func() error { _, err := PriorityScore(1, 0, now, now, 60, false); return err }(), ErrInvalidPlanScore)
+	sameError(t, func() error { _, err := PriorityScore(1, 4, now, now, 60, false); return err }(), ErrInvalidPlanScore)
+	sameError(t, func() error { _, err := PriorityScore(1, 1, now, now, 0, false); return err }(), ErrInvalidSLAMinutes)
+}
+
+func TestSLAProgress(t *testing.T) {
+	now := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
+	created := now.Add(-30 * time.Minute)
+	waited, remaining, overdueMinutes, overdue := SLAProgress(created, now, 0, false)
+	if waited != 30 || remaining != 0 || overdueMinutes != 0 || overdue {
+		t.Fatalf("目標時間が無い: %d %d %d %v", waited, remaining, overdueMinutes, overdue)
+	}
+	waited, remaining, overdueMinutes, overdue = SLAProgress(created, now, 60, false)
+	if waited != 30 || remaining != 30 || overdueMinutes != 0 || overdue {
+		t.Fatalf("時間内: %d %d %d %v", waited, remaining, overdueMinutes, overdue)
+	}
+	waited, remaining, overdueMinutes, overdue = SLAProgress(now.Add(-90*time.Minute), now, 60, false)
+	if waited != 90 || remaining != 0 || overdueMinutes != 30 || !overdue {
+		t.Fatalf("超過: %d %d %d %v", waited, remaining, overdueMinutes, overdue)
+	}
+	waited, remaining, overdueMinutes, overdue = SLAProgress(now.Add(-90*time.Minute), now, 60, true)
+	if waited != 90 || remaining != -30 || overdueMinutes != 0 || overdue {
+		t.Fatalf("担当が付いたあとは超過にしない: %d %d %d %v", waited, remaining, overdueMinutes, overdue)
+	}
+	waited, remaining, overdueMinutes, overdue = SLAProgress(now.Add(time.Minute), now, 60, false)
+	if waited != 0 || remaining != 60 || overdueMinutes != 0 || overdue {
+		t.Fatalf("まだ始まっていない: %d %d %d %v", waited, remaining, overdueMinutes, overdue)
+	}
+}
+
 func TestSameScoreOrder(t *testing.T) {
 	earlier := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
 	later := earlier.Add(time.Minute)

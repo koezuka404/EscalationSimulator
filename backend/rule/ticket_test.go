@@ -25,6 +25,7 @@ func TestCanViewTicket(t *testing.T) {
 		{name: "担当者は対応待ちを見られる", role: entity.RoleAgent, actorID: "agent-2", ticket: open},
 		{name: "担当者は自分の対応中を見られる", role: entity.RoleAgent, actorID: "agent-1", ticket: own},
 		{name: "担当者は他人の対応中を見られない", role: entity.RoleAgent, actorID: "agent-2", ticket: own, want: ErrTicketHidden},
+		{name: "役割が違うと見つからない", role: "staff", actorID: "user-1", ticket: own, want: ErrTicketNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
