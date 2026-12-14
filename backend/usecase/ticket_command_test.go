@@ -508,6 +508,9 @@ func (m *memTickets) Close(ctx context.Context, id, comment string, closedAt tim
 }
 
 func (m *memTickets) UpdateSeverity(ctx context.Context, id string, severity, score int, reason, changedBy string, now time.Time) (entity.Ticket, error) {
+	if m.severityErr != nil {
+		return entity.Ticket{}, m.severityErr
+	}
 	ticket := m.byID[id]
 	ticket.Severity = severity
 	ticket.PriorityScore = score
@@ -536,6 +539,9 @@ func (m *memTickets) MarkSLANotified(ctx context.Context, id string, at time.Tim
 }
 
 func (m *memTickets) Release(ctx context.Context, id string, score int, now time.Time) (entity.Ticket, error) {
+	if m.releaseErr != nil {
+		return entity.Ticket{}, m.releaseErr
+	}
 	ticket := m.byID[id]
 	ticket.Status = entity.TicketOpen
 	ticket.AssigneeID = ""
@@ -554,6 +560,8 @@ type memCustomers struct {
 	listErr   error
 	saveErr   error
 	updateErr error
+	findCalls int
+	failAfter int
 }
 
 func (m *memCustomers) Save(ctx context.Context, customer entity.Customer) (entity.Customer, error) {
@@ -568,7 +576,14 @@ func (m *memCustomers) Save(ctx context.Context, customer entity.Customer) (enti
 	return customer, nil
 }
 func (m *memCustomers) FindByID(ctx context.Context, id string) (entity.Customer, error) {
-	if m.findErr != nil {
+	m.findCalls++
+	if m.failAfter > 0 && m.findCalls >= m.failAfter {
+		if m.findErr != nil {
+			return entity.Customer{}, m.findErr
+		}
+		return entity.Customer{}, errors.New("customer")
+	}
+	if m.failAfter == 0 && m.findErr != nil {
 		return entity.Customer{}, m.findErr
 	}
 	customer, ok := m.byID[id]

@@ -221,14 +221,16 @@ func pickCustomer(distribution string, customers []entity.Customer) entity.Custo
 		weights[i] = customerWeight(distribution, customer.Plan)
 		total += weights[i]
 	}
+	chosen := customers[len(customers)-1]
 	roll := rand.IntN(total)
 	for i, weight := range weights {
 		roll -= weight
 		if roll < 0 {
-			return customers[i]
+			chosen = customers[i]
+			break
 		}
 	}
-	return customers[len(customers)-1]
+	return chosen
 }
 
 func customerWeight(distribution string, plan entity.Plan) int {
