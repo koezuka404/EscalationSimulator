@@ -12,6 +12,8 @@ import (
 	"escalator/port"
 )
 
+// メールアドレスと接続元ごとのログイン失敗を、データベースの行として持つ
+// 同じ組み合わせは1行だけにする
 type loginAttemptRow struct {
 	ID           string `gorm:"primaryKey"`
 	Email        string `gorm:"uniqueIndex:idx_login_attempts_email_ip"`
@@ -37,7 +39,8 @@ func MigrateLoginAttempts(db *gorm.DB) error {
 	return db.AutoMigrate(&loginAttemptRow{})
 }
 
-//メールと接続元のログイン失敗を1件探す
+// メールと接続元のログイン失敗を1件探す
+// まだ記録が無ければ、失敗回数0の空の記録を返す。初めての失敗として扱える
 func (r *loginAttemptRepository) Find(ctx context.Context, email, ip string) (entity.LoginAttempt, error) {
 	var row loginAttemptRow
 	err := r.db.WithContext(ctx).Where("email = ? AND ip_address = ?", email, ip).First(&row).Error
@@ -50,7 +53,8 @@ func (r *loginAttemptRepository) Find(ctx context.Context, email, ip string) (en
 	return attemptFromRow(row), nil
 }
 
-//ログイン失敗の回数と止めている時刻を保存する
+// ログイン失敗の回数と止めている時刻を保存する
+// 番号が無ければ新しく作り、あればその行だけを更新する
 func (r *loginAttemptRepository) Save(ctx context.Context, attempt entity.LoginAttempt) error {
 	now := time.Now()
 	if attempt.UpdatedAt.IsZero() {
@@ -64,6 +68,7 @@ func (r *loginAttemptRepository) Save(ctx context.Context, attempt entity.LoginA
 		row := attemptToRow(attempt)
 		return r.db.WithContext(ctx).Create(&row).Error
 	}
+	//すでにある行は、失敗の回数と時刻だけを書き換える
 	return r.db.WithContext(ctx).Model(&loginAttemptRow{}).Where("id = ?", attempt.ID).Updates(map[string]any{
 		"failed_count":   attempt.FailedCount,
 		"locked_until":   timePtr(attempt.LockedUntil),
@@ -72,6 +77,8 @@ func (r *loginAttemptRepository) Save(ctx context.Context, attempt entity.LoginA
 	}).Error
 }
 
+// 画面や処理で使う失敗の記録を、保存用の行に写す
+// 時刻がゼロなら、データベースには空として残す
 func attemptToRow(attempt entity.LoginAttempt) loginAttemptRow {
 	return loginAttemptRow{
 		ID:           attempt.ID,
@@ -85,6 +92,8 @@ func attemptToRow(attempt entity.LoginAttempt) loginAttemptRow {
 	}
 }
 
+// 保存用の行を、画面や処理で使う失敗の記録に戻す
+// データベースの空は、ゼロの時刻として扱う
 func attemptFromRow(row loginAttemptRow) entity.LoginAttempt {
 	return entity.LoginAttempt{
 		ID:           row.ID,

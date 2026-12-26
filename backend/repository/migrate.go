@@ -6,6 +6,8 @@ import (
 	"gorm.io/gorm"
 )
 
+// 起動時に、このアプリが使うテーブルを順に作る
+// 途中で失敗したら、どのテーブルで止まったかが分かる文を返す
 func Migrate(db *gorm.DB) error {
 	steps := []struct {
 		migrate func(*gorm.DB) error
@@ -26,6 +28,7 @@ func Migrate(db *gorm.DB) error {
 	}
 	for _, step := range steps {
 		if err := step.migrate(db); err != nil {
+			//元の失敗も残す。原因を追えるようにする
 			return fmt.Errorf("%s: %w", step.what, err)
 		}
 	}

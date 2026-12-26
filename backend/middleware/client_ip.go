@@ -6,7 +6,8 @@ import (
 	"escalator/scope"
 )
 
-//接続元を、このリクエストの続きから読めるように残す
+// 接続元を、このリクエストの続きから読めるように残す
+// ログインの記録など、あとから「どこから来たか」を残す処理が読む
 func RememberClientIP() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

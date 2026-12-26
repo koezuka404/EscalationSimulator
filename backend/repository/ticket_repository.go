@@ -12,6 +12,7 @@ import (
 	"escalator/port"
 )
 
+// チケット1件を、データベースの行として持つ
 type ticketRow struct {
 	ID               string `gorm:"primaryKey"`
 	CustomerID       string `gorm:"index"`
@@ -47,9 +48,11 @@ func MigrateTickets(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ticketRow{}); err != nil {
 		return err
 	}
+	//古い行で初めての担当時刻が空なら、いまの担当時刻を入れる
 	return db.Exec("UPDATE tickets SET first_claimed_at = claimed_at WHERE first_claimed_at IS NULL AND claimed_at IS NOT NULL").Error
 }
 
+// 緊急度を変えた記録を、データベースの行として持つ
 type severityHistoryRow struct {
 	ID           string `gorm:"primaryKey"`
 	TicketID     string `gorm:"index"`
@@ -66,6 +69,7 @@ func MigrateSeverityHistories(db *gorm.DB) error {
 	return db.AutoMigrate(&severityHistoryRow{})
 }
 
+// 対応メモを、データベースの行として持つ
 type workNoteRow struct {
 	ID        string `gorm:"primaryKey"`
 	TicketID  string `gorm:"index"`
@@ -81,7 +85,9 @@ func MigrateWorkNotes(db *gorm.DB) error {
 	return db.AutoMigrate(&workNoteRow{})
 }
 
-//チケットを保存する
+// チケットを保存する
+// 番号が空なら、ここで新しい番号を付ける
+// 保存できたチケットを返す。作った時刻はデータベースが付ける
 func (r *ticketRepository) Save(ctx context.Context, ticket entity.Ticket) (entity.Ticket, error) {
 	if ticket.ID == "" {
 		ticket.ID = uuid.NewString()
@@ -106,6 +112,8 @@ func (r *ticketRepository) Save(ctx context.Context, ticket entity.Ticket) (enti
 	return ticket, nil
 }
 
+// 番号でチケットを1件探す
+// 見つからなければ ErrTicketNotFound を返す
 func (r *ticketRepository) FindByID(ctx context.Context, id string) (entity.Ticket, error) {
 	var row ticketRow
 	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
@@ -118,7 +126,8 @@ func (r *ticketRepository) FindByID(ctx context.Context, id string) (entity.Tick
 	return toTicket(row), nil
 }
 
-//対応中のチケットを完了にし担当者を待機中に戻す
+// 対応中のチケットを完了にし担当者を待機中に戻す
+// 完了と稼働の戻しを同じトランザクションで行う
 func (r *ticketRepository) Close(ctx context.Context, id, comment string, closedAt time.Time) (entity.Ticket, error) {
 	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
 		row, err := leaveInProgress(tx, id, map[string]any{
@@ -133,7 +142,8 @@ func (r *ticketRepository) Close(ctx context.Context, id, comment string, closed
 	})
 }
 
-//対応中を待ちに戻し、担当者を待機中にする
+// 対応中を待ちに戻し、担当者を待機中にする
+// 担当と引き受け時刻を空にし、新しい点数を付ける
 func (r *ticketRepository) Release(ctx context.Context, id string, score int, now time.Time) (entity.Ticket, error) {
 	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
 		row, err := leaveInProgress(tx, id, map[string]any{
@@ -150,6 +160,8 @@ func (r *ticketRepository) Release(ctx context.Context, id string, score int, no
 	})
 }
 
+// 担当者を待機中にする
+// 稼働の行が無ければ、待機中として新しく作る
 func setAgentAvailable(tx *gorm.DB, agentID string) error {
 	result := tx.Model(&agentStatusRow{}).Where("user_id = ?", agentID).Update("status", string(entity.AgentAvailable))
 	if result.Error != nil {
@@ -161,7 +173,9 @@ func setAgentAvailable(tx *gorm.DB, agentID string) error {
 	return tx.Create(&agentStatusRow{UserID: agentID, Status: string(entity.AgentAvailable)}).Error
 }
 
-//緊急度と点数を保存し、変更の履歴を残す
+// 緊急度と点数を保存し、変更の履歴を残す
+// 完了したチケットと、今と同じ緊急度は変えない
+// チケットの更新と履歴の追加を同じトランザクションで行う
 func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severity, score int, reason, changedBy string, now time.Time) (entity.Ticket, error) {
 	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.Ticket, error) {
 		row, err := lockTicket(tx, id)
@@ -183,6 +197,7 @@ func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severi
 			return entity.Ticket{}, result.Error
 		}
 		if result.RowsAffected == 0 {
+			//ロックしたあとに完了された
 			return entity.Ticket{}, port.ErrSeverityClosed
 		}
 		history := severityHistoryRow{
@@ -204,7 +219,8 @@ func (r *ticketRepository) UpdateSeverity(ctx context.Context, id string, severi
 	})
 }
 
-//対応待ちの点数だけを保存する対応中や完了は変えない
+// 対応待ちの点数だけを保存する対応中や完了は変えない
+// 更新できたときは true、待ちでなければ false を返す
 func (r *ticketRepository) UpdateOpenScore(ctx context.Context, id string, score int, now time.Time) (bool, error) {
 	result := r.db.WithContext(ctx).Model(&ticketRow{}).
 		Where("id = ? AND status = ?", id, string(entity.TicketOpen)).
@@ -218,7 +234,9 @@ func (r *ticketRepository) UpdateOpenScore(ctx context.Context, id string, score
 	return result.RowsAffected > 0, nil
 }
 
-//まだ知らせていない約束時間オーバーに、一度だけ印を付ける
+// まだ知らせていない約束時間オーバーに、一度だけ印を付ける
+// 待ちのチケットで、まだ印が無いときだけ付ける
+// 付けられたときは true、すでに付いているか待ちでなければ false を返す
 func (r *ticketRepository) MarkSLANotified(ctx context.Context, id string, at time.Time) (bool, error) {
 	result := r.db.WithContext(ctx).Model(&ticketRow{}).
 		Where("id = ? AND status = ? AND sla_notified_at IS NULL", id, string(entity.TicketOpen)).
@@ -229,7 +247,8 @@ func (r *ticketRepository) MarkSLANotified(ctx context.Context, id string, at ti
 	return result.RowsAffected > 0, nil
 }
 
-//申請者が起票したチケットを、更新が新しい順で返す詳細の本文は読まない
+// 申請者が起票したチケットを、更新が新しい順で返す詳細の本文は読まない
+// 同じ更新時刻なら、番号の大きい方を先にする
 func (r *ticketRepository) ListByCreator(ctx context.Context, createdBy string) ([]entity.Ticket, error) {
 	var rows []ticketRow
 	err := r.db.WithContext(ctx).
@@ -248,7 +267,8 @@ func (r *ticketRepository) ListByCreator(ctx context.Context, createdBy string) 
 	return tickets, nil
 }
 
-//条件に合うチケットを、更新が新しい順で返す詳細の本文は読まない
+// 条件に合うチケットを、更新が新しい順で返す詳細の本文は読まない
+// 空や0の条件では絞らない
 func (r *ticketRepository) Search(ctx context.Context, filter port.TicketFilter) ([]entity.Ticket, error) {
 	query := r.db.WithContext(ctx).
 		Select("id", "customer_id", "title", "severity", "status", "assignee_id", "priority_score", "created_at").
@@ -277,7 +297,7 @@ func (r *ticketRepository) Search(ctx context.Context, filter port.TicketFilter)
 	return tickets, nil
 }
 
-//緊急度の変更履歴を古い順で返す
+// 緊急度の変更履歴を古い順で返す
 func (r *ticketRepository) ListSeverityChanges(ctx context.Context, ticketID string) ([]entity.SeverityChange, error) {
 	var rows []severityHistoryRow
 	err := r.db.WithContext(ctx).
@@ -301,7 +321,8 @@ func (r *ticketRepository) ListSeverityChanges(ctx context.Context, ticketID str
 	return changes, nil
 }
 
-//対応メモを保存する完了したチケットには書かない
+// 対応メモを保存する完了したチケットには書かない
+// メモの追加とチケットの更新時刻を同じトランザクションで行う
 func (r *ticketRepository) AddWorkNote(ctx context.Context, ticketID, userID, body string, createdAt time.Time) (entity.WorkNote, error) {
 	return inTxResult(r.db, ctx, func(tx *gorm.DB) (entity.WorkNote, error) {
 		row, err := lockTicket(tx, ticketID)
@@ -335,7 +356,8 @@ func (r *ticketRepository) AddWorkNote(ctx context.Context, ticketID, userID, bo
 	})
 }
 
-//対応メモを書いた順で返す
+// 対応メモを書いた順で返す
+// 対応メモの種類だけを読む
 func (r *ticketRepository) ListWorkNotes(ctx context.Context, ticketID string) ([]entity.WorkNote, error) {
 	var rows []workNoteRow
 	err := r.db.WithContext(ctx).
@@ -359,7 +381,7 @@ func (r *ticketRepository) ListWorkNotes(ctx context.Context, ticketID string) (
 	return notes, nil
 }
 
-//対応待ちのチケットを返す詳細の本文は読まない
+// 対応待ちのチケットを返す詳細の本文は読まない
 func (r *ticketRepository) ListOpen(ctx context.Context) ([]entity.Ticket, error) {
 	var rows []ticketRow
 	err := r.db.WithContext(ctx).
@@ -376,7 +398,8 @@ func (r *ticketRepository) ListOpen(ctx context.Context) ([]entity.Ticket, error
 	return tickets, nil
 }
 
-//現場の数字に使うチケットを返す詳細の本文は読まない
+// 現場の数字に使うチケットを返す詳細の本文は読まない
+// いま待ちか対応中のもの、または指定時刻以降に完了・初めて担当・超過担当が付いたものを読む
 func (r *ticketRepository) ListForDashboard(ctx context.Context, since time.Time) ([]entity.Ticket, error) {
 	var rows []ticketRow
 	err := r.db.WithContext(ctx).
@@ -399,6 +422,8 @@ func (r *ticketRepository) ListForDashboard(ctx context.Context, since time.Time
 	return tickets, nil
 }
 
+// 保存用の行を、画面や処理で使うチケットに戻す
+// データベースの空の時刻は、ゼロの時刻として扱う
 func toTicket(row ticketRow) entity.Ticket {
 	ticket := entity.Ticket{
 		ID:            row.ID,

@@ -11,6 +11,7 @@ import (
 	"escalator/port"
 )
 
+// 受け付けた操作の記録を1件分、データベースの行として持つ
 type requestLogRow struct {
 	ID        string `gorm:"primaryKey"`
 	RequestID string `gorm:"index"`
@@ -37,7 +38,8 @@ func MigrateRequestLogs(db *gorm.DB) error {
 	return db.AutoMigrate(&requestLogRow{})
 }
 
-//受け付けた操作の記録を1件残す
+// 受け付けた操作の記録を1件残す
+// 番号や時刻が空なら、ここで埋めてから保存する
 func (r *requestLogRepository) Save(ctx context.Context, entry entity.RequestLogEntry) error {
 	if entry.ID == "" {
 		entry.ID = uuid.NewString()

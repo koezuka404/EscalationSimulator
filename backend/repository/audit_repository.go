@@ -11,6 +11,7 @@ import (
 	"escalator/port"
 )
 
+// 操作の記録を1件分、データベースの行として持つ
 type auditRow struct {
 	ID         string `gorm:"primaryKey"`
 	UserID     string `gorm:"index"`
@@ -36,7 +37,8 @@ func MigrateAuditLogs(db *gorm.DB) error {
 	return db.AutoMigrate(&auditRow{})
 }
 
-//操作の記録を1件残す
+// 操作の記録を1件残す
+// 番号や時刻が空なら、ここで埋めてから保存する
 func (r *auditRepository) Save(ctx context.Context, entry entity.AuditEntry) error {
 	if entry.ID == "" {
 		entry.ID = uuid.NewString()

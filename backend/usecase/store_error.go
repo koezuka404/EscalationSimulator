@@ -7,11 +7,14 @@ import (
 	"escalator/rule"
 )
 
+// 保存先が返した失敗を、画面に出す失敗へ置き換える
+// 表に無い失敗は、そのまま返す
 func asRule(err error) error {
 	if err == nil {
 		return nil
 	}
 	for store, outward := range storeRule {
+		//包まれた失敗でも、元の種類が同じなら置き換える
 		if errors.Is(err, store) {
 			return outward
 		}
@@ -19,6 +22,7 @@ func asRule(err error) error {
 	return err
 }
 
+// 保存先の失敗と、画面向けの失敗の対応表
 var storeRule = map[error]error{
 	port.ErrNotWaiting:            rule.ErrNotWaiting,
 	port.ErrAgentBusy:             rule.ErrAgentBusy,

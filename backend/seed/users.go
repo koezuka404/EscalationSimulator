@@ -10,7 +10,7 @@ import (
 	"escalator/rule"
 )
 
-//利用者が1人も無いときだけ、サンプルの管理者、担当者、申請者を登録する
+// 利用者が1人も無いときだけ、サンプルの管理者、担当者、申請者を登録する
 func SeedUsersIfEmpty(ctx context.Context, users port.UserRepository, customers port.CustomerRepository, password string, passwords port.PasswordHasher) error {
 	count, err := users.Count(ctx)
 	if err != nil {
@@ -19,6 +19,7 @@ func SeedUsersIfEmpty(ctx context.Context, users port.UserRepository, customers 
 	if count > 0 {
 		return nil
 	}
+	//パスワードが無いとログインできない利用者を作ってしまうので、入れない
 	if password == "" {
 		log.Printf("サンプル利用者のパスワードが無いため、利用者は入れませんでした")
 		return nil
@@ -37,6 +38,7 @@ func SeedUsersIfEmpty(ctx context.Context, users port.UserRepository, customers 
 	return saveApplicants(ctx, users, listed, hash, password)
 }
 
+// 管理者1人と担当者2人を保存する
 func saveStaff(ctx context.Context, users port.UserRepository, hash, password string) error {
 	admin, err := rule.NewAdmin("サンプル管理者", "admin@example.com", password)
 	if err != nil {
@@ -55,6 +57,7 @@ func saveStaff(ctx context.Context, users port.UserRepository, hash, password st
 			return err
 		}
 		agent.PasswordHash = hash
+		//担当者は保存と同時に、稼働を待機中で作る
 		if _, err := users.SaveAgent(ctx, agent); err != nil {
 			return err
 		}
@@ -62,6 +65,7 @@ func saveStaff(ctx context.Context, users port.UserRepository, hash, password st
 	return nil
 }
 
+// プランごとの申請者を1人ずつ保存し、同じプランの顧客に結びつける
 func saveApplicants(ctx context.Context, users port.UserRepository, customers []entity.Customer, hash, password string) error {
 	samples := []struct {
 		name  string
@@ -92,6 +96,8 @@ func saveApplicants(ctx context.Context, users port.UserRepository, customers []
 	return nil
 }
 
+// 同じプランの顧客を探す
+// 「サンプル Free」のような名前があればそれを使い、無ければ同じプランの先頭を使う
 func customerForPlan(customers []entity.Customer, plan entity.Plan, label string) (entity.Customer, error) {
 	var fallback entity.Customer
 	foundFallback := false
@@ -113,6 +119,7 @@ func customerForPlan(customers []entity.Customer, plan entity.Plan, label string
 	return entity.Customer{}, fmt.Errorf("%sの顧客が無いため、サンプルの申請者を登録できませんでした", label)
 }
 
+// 顧客名に使うプランの表示
 func planName(plan entity.Plan) string {
 	switch plan {
 	case entity.PlanFree:

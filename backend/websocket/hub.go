@@ -21,6 +21,9 @@ import (
 	"escalator/scope"
 )
 
+// つながっている画面1つ分
+// send は、この画面へ送る知らせをためる入れ物
+// cutReason が空でなければ、サーバー側から切った理由として記録する
 type client struct {
 	hub       *Hub
 	conn      *websocket.Conn
@@ -32,32 +35,43 @@ type client struct {
 	cutReason string
 }
 
+// 画面との接続の開始と終了を残す
 type ConnectionRecord interface {
 	Save(ctx context.Context, userID, connectionID, eventType, reason, ip string)
 }
 
+// 指定した利用者の画面を切る依頼
+// done は、切り終わったことを呼び出し側へ知らせる
 type closeUserRequest struct {
 	userID string
 	done   chan struct{}
 }
 
+// 画面へ配る知らせ1件
+// role が空なら役割では絞らず、message の宛先だけで届ける先を決める
 type outbound struct {
 	role    entity.Role
 	message output.Message
 }
 
+// ログイン用トークンから、今の利用者を調べる
 type actorLookup interface {
 	Execute(ctx context.Context, token string) (entity.User, error)
 }
 
+// 今の待ち順と担当者の稼働をまとめる
 type queuePicture interface {
 	Execute(ctx context.Context) (output.QueuePicture, error)
 }
 
+// 現場の数字を集める
 type dashboardNumbers interface {
 	Collect(ctx context.Context) (output.Dashboard, error)
 }
 
+// つながっている画面をまとめて持ち、知らせを配る
+// clients の出し入れは Run の中だけで行い、他の流れはチャンネル経由で頼む
+// goneSince は、担当者の接続がすべて切れた時刻。離席にするまでの待ちに使う
 type Hub struct {
 	clients     map[*client]struct{}
 	register    chan *client
@@ -77,6 +91,9 @@ type Hub struct {
 	saving      sync.WaitGroup
 }
 
+// 画面への配信を始める準備をする
+// origin は、ブラウザからの接続を許す画面の場所
+// Origin が空の接続は、画面以外からの確認用として受け付ける
 func NewHub(current actorLookup, snapshot queuePicture, dashboard dashboardNumbers, connections ConnectionRecord, origin string) *Hub {
 	hub := &Hub{
 		clients:     make(map[*client]struct{}),
@@ -106,7 +123,9 @@ func NewHub(current actorLookup, snapshot queuePicture, dashboard dashboardNumbe
 	return hub
 }
 
-//つながっている画面へ知らせを配る
+// つながっている画面へ知らせを配る
+// 接続の追加、切断、配信、利用者ごとの切断を、この1つの流れで順番に処理する
+// stop が閉じられると、残っている画面を切って戻る
 func (h *Hub) Run() {
 	defer close(h.stopped)
 	for {
@@ -116,6 +135,7 @@ func (h *Hub) Run() {
 			return
 		case client := <-h.register:
 			h.clients[client] = struct{}{}
+			//担当者が戻ってきたら、切れたままの記録を消す
 			if client.role == entity.RoleAgent {
 				h.ForgetGone(client.userID)
 			}
@@ -124,6 +144,7 @@ func (h *Hub) Run() {
 			h.removeClient(client)
 		case item := <-h.broadcast:
 			for client := range h.clients {
+				//他のサーバーから来た知らせは、そのチャンネルの役割だけに届ける
 				if item.role != "" && client.role != item.role {
 					continue
 				}
@@ -133,6 +154,7 @@ func (h *Hub) Run() {
 				select {
 				case client.send <- item.message.Body:
 				default:
+					//送り先がいっぱいなら、その画面だけ切る。他の画面への配信は続ける
 					client.cutReason = "画面への知らせを届けられなかったため、接続を切りました"
 					h.removeClient(client)
 					log.Printf("画面への知らせを届けられなかったため、接続を切りました。user_id=%s", client.userID)
@@ -145,14 +167,17 @@ func (h *Hub) Run() {
 	}
 }
 
-//つながっている画面を切り、配信を止める
+// つながっている画面を切り、配信を止める
+// stop は1回だけ閉じる。配信が終わり、接続の記録の保存が終わるまで待つ
 func (h *Hub) Close() {
 	h.stopOnce.Do(func() { close(h.stop) })
 	<-h.stopped
 	h.saving.Wait()
 }
 
-//指定した利用者の画面の接続を切る
+// 指定した利用者の画面の接続を切る
+// userID が空なら何もしない
+// 配信がすでに止まっていれば、依頼せずに戻る
 func (h *Hub) CloseUser(userID string) {
 	if userID == "" {
 		return
@@ -168,6 +193,7 @@ func (h *Hub) CloseUser(userID string) {
 	}
 }
 
+// つながっている画面をすべて切る
 func (h *Hub) dropAll() {
 	for client := range h.clients {
 		client.cutReason = "画面の接続を切りました"
@@ -175,6 +201,7 @@ func (h *Hub) dropAll() {
 	}
 }
 
+// 指定した利用者の画面だけ切る
 func (h *Hub) dropUser(userID string) {
 	for client := range h.clients {
 		if client.userID != userID {
@@ -185,15 +212,18 @@ func (h *Hub) dropUser(userID string) {
 	}
 }
 
-//保存が済んだあとの知らせを、つながっている画面へ届ける
+// 保存が済んだあとの知らせを、つながっている画面へ届ける
 func (h *Hub) Send(message output.Message) {
 	h.enqueue(outbound{message: message})
 }
 
+// 他のサーバーから来た知らせを、指定した役割の画面へ届ける
 func (h *Hub) deliver(role entity.Role, message output.Message) {
 	h.enqueue(outbound{role: role, message: message})
 }
 
+// 知らせを配信の列へ入れる
+// 列がいっぱいなら待たずに捨て、記録だけ残す
 func (h *Hub) enqueue(item outbound) {
 	select {
 	case h.broadcast <- item:
@@ -202,6 +232,9 @@ func (h *Hub) enqueue(item outbound) {
 	}
 }
 
+// 一覧から外し、送り口を閉じ、接続の終わりを記録する
+// すでに外してあれば何もしない
+// 担当者の接続がすべて切れたときは、切れた時刻を残す
 func (h *Hub) removeClient(client *client) {
 	if _, ok := h.clients[client]; !ok {
 		return
@@ -221,6 +254,8 @@ func (h *Hub) removeClient(client *client) {
 	h.markGone(client.userID)
 }
 
+// 接続の開始や終了を、別の流れで保存する
+// 配信の処理を、保存の待ちで止めないため
 func (h *Hub) record(client *client, eventType, reason string) {
 	if h.connections == nil || client == nil {
 		return
@@ -235,6 +270,7 @@ func (h *Hub) record(client *client, eventType, reason string) {
 	}()
 }
 
+// その担当者の画面が、まだ1つでもつながっているかを返す
 func (h *Hub) agentConnected(userID string) bool {
 	for client := range h.clients {
 		if client.role == entity.RoleAgent && client.userID == userID {
@@ -244,6 +280,8 @@ func (h *Hub) agentConnected(userID string) bool {
 	return false
 }
 
+// 担当者の接続がすべて切れた時刻を残す
+// すでに残してあれば、最初に切れた時刻のままにする
 func (h *Hub) markGone(userID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -253,7 +291,8 @@ func (h *Hub) markGone(userID string) {
 	h.goneSince[userID] = time.Now()
 }
 
-//接続が切れたまま、指定時刻まで戻っていない担当者を返す
+// 接続が切れたまま、指定時刻まで戻っていない担当者を返す
+// before 以前に切れた担当者の ID を返す。いなければ空の一覧を返す
 func (h *Hub) AgentsGoneSince(before time.Time) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -266,7 +305,8 @@ func (h *Hub) AgentsGoneSince(before time.Time) []string {
 	return ids
 }
 
-//担当者の接続が、まだすべて切れたままかを返す
+// 担当者の接続が、まだすべて切れたままかを返す
+// goneSince に残っていれば true
 func (h *Hub) StillGone(userID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -274,13 +314,16 @@ func (h *Hub) StillGone(userID string) bool {
 	return ok
 }
 
-//担当者が戻った、または離席にしたあと、切れた記録を消す
+// 担当者が戻った、または離席にしたあと、切れた記録を消す
 func (h *Hub) ForgetGone(userID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.goneSince, userID)
 }
 
+// この画面が、その知らせを受け取るかを返す
+// UserID がある知らせは、その利用者の画面だけが受け取る
+// それ以外は、管理者向け、担当者と管理者向け、申請者個人向けの順に見る
 func (c *client) wants(message output.Message) bool {
 	if message.UserID != "" {
 		return c.userID == message.UserID
@@ -294,7 +337,9 @@ func (c *client) wants(message output.Message) bool {
 	return message.ApplicantID != "" && c.role == entity.RoleApplicant && c.userID == message.ApplicantID
 }
 
-//ログインを確かめて接続し、担当者と管理者には今の待ち順と稼働を送る
+// ログインを確かめて接続し、担当者と管理者には今の待ち順と稼働を送る
+// トークンが無い、またはログインしていないときは 401 を返す
+// つながったあとは、読み取りが終わるまでこの処理は戻らない
 func (h *Hub) Serve(c echo.Context) error {
 	token := accessToken(c)
 	if token == "" {
@@ -320,6 +365,7 @@ func (h *Hub) Serve(c echo.Context) error {
 		role:   actor.Role,
 		ip:     scope.ClientIP(c.Request().Context()),
 	}
+	//担当者と管理者は、つながった直後に今の待ち順を画面へ出す
 	if actor.Role == entity.RoleAgent || actor.Role == entity.RoleAdmin {
 		if err := h.writeSnapshot(c.Request().Context(), conn); err != nil {
 			log.Printf("画面への最初の待ち順を送れませんでした: %v", err)
@@ -327,6 +373,7 @@ func (h *Hub) Serve(c echo.Context) error {
 			return nil
 		}
 	}
+	//管理者には、現場の数字も最初に送る
 	if actor.Role == entity.RoleAdmin {
 		if err := h.writeDashboard(c.Request().Context(), conn); err != nil {
 			log.Printf("画面への最初の現場の数字を送れませんでした: %v", err)
@@ -345,6 +392,9 @@ func (h *Hub) Serve(c echo.Context) error {
 	return nil
 }
 
+// 接続に使うログイン用トークンを取り出す
+// ブラウザの WebSocket はヘッダーを付けにくいので、先に問い合わせの token を見る
+// 無ければ Authorization ヘッダーから取り出す
 func accessToken(c echo.Context) string {
 	if token := strings.TrimSpace(c.QueryParam("token")); token != "" {
 		return token
@@ -352,6 +402,9 @@ func accessToken(c echo.Context) string {
 	return httpx.BearerToken(c.Request().Header.Get("Authorization"))
 }
 
+// つながった直後の待ち順を、この接続へ直接送る
+// 待ち順を用意できなかったときは、接続は続けて nil を返す
+// JSON にできない、または送れないときはエラーを返す
 func (h *Hub) writeSnapshot(ctx context.Context, conn *websocket.Conn) error {
 	picture, err := h.snapshot.Execute(ctx)
 	if err != nil {
@@ -388,6 +441,8 @@ func (h *Hub) writeSnapshot(ctx context.Context, conn *websocket.Conn) error {
 	return conn.WriteMessage(websocket.TextMessage, body)
 }
 
+// つながった直後の現場の数字を、この接続へ直接送る
+// 数字を用意できなかったときは、接続は続けて nil を返す
 func (h *Hub) writeDashboard(ctx context.Context, conn *websocket.Conn) error {
 	numbers, err := h.dashboard.Collect(ctx)
 	if err != nil {
@@ -404,6 +459,9 @@ func (h *Hub) writeDashboard(ctx context.Context, conn *websocket.Conn) error {
 	return conn.WriteMessage(websocket.TextMessage, body)
 }
 
+// 画面からの受信を待ち、切れたら一覧から外す
+// 画面からの本文は使わない。届いたことだけを、接続が生きている印にする
+// 60秒以内に返事が無ければ、切れたものとして終わる
 func (c *client) read() {
 	defer func() {
 		select {
@@ -424,6 +482,9 @@ func (c *client) read() {
 	}
 }
 
+// 知らせを画面へ送り、定期的に生存確認を出す
+// send が閉じられたら終わる
+// 30秒ごとに Ping を送り、画面がまだつながっているかを確かめる
 func (c *client) write() {
 	ticker := time.NewTicker(30 * time.Second)
 	defer func() {

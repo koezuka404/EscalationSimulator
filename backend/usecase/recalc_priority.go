@@ -10,6 +10,7 @@ import (
 	"escalator/rule"
 )
 
+// 対応待ちの点数を今の時刻でやり直す操作
 type RecalcOpenScores struct {
 	tickets   port.TicketRepository
 	customers port.CustomerRepository
@@ -17,11 +18,13 @@ type RecalcOpenScores struct {
 	notices   Notifier
 }
 
+// 点数のやり直しに必要な保存先と知らせを渡して作る
 func NewRecalcOpenScores(tickets port.TicketRepository, customers port.CustomerRepository, queue port.TicketQueue, notices Notifier) *RecalcOpenScores {
 	return &RecalcOpenScores{tickets: tickets, customers: customers, queue: queue, notices: notices}
 }
 
 // 対応待ちの点数を今の時刻でやり直し、待ち順も同じ点数にする
+// 1件失敗しても、ほかのチケットのやり直しは続ける
 func (r *RecalcOpenScores) Execute(ctx context.Context) error {
 	open, byID, err := r.openTickets(ctx)
 	if err != nil {
@@ -33,6 +36,7 @@ func (r *RecalcOpenScores) Execute(ctx context.Context) error {
 		if !ok {
 			continue
 		}
+		//点数は保存済みなので、待ち順の直しが失敗してもチケットの点数は残る
 		enqueueCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		err = r.queue.Enqueue(enqueueCtx, ticket.ID, score)
 		cancel()
@@ -60,6 +64,7 @@ func (r *RecalcOpenScores) Rebuild(ctx context.Context) error {
 		ids = append(ids, ticket.ID)
 		scores = append(scores, score)
 	}
+	//載せ直しはまとめて行うので、途中まで載せた状態を残さない
 	replaceCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if err := r.queue.Replace(replaceCtx, ids, scores); err != nil {
@@ -69,6 +74,7 @@ func (r *RecalcOpenScores) Rebuild(ctx context.Context) error {
 	return nil
 }
 
+// 対応待ちの一覧と、顧客を番号で引ける表を返す
 func (r *RecalcOpenScores) openTickets(ctx context.Context) ([]entity.Ticket, map[string]entity.Customer, error) {
 	open, err := r.tickets.ListOpen(ctx)
 	if err != nil {
@@ -78,6 +84,7 @@ func (r *RecalcOpenScores) openTickets(ctx context.Context) ([]entity.Ticket, ma
 	if err != nil {
 		return nil, nil, asRule(err)
 	}
+	//チケットごとに顧客を探し直さないよう、先に番号で引ける表にする
 	byID := make(map[string]entity.Customer, len(customers))
 	for _, customer := range customers {
 		byID[customer.ID] = customer
@@ -85,6 +92,8 @@ func (r *RecalcOpenScores) openTickets(ctx context.Context) ([]entity.Ticket, ma
 	return open, byID, nil
 }
 
+// 1件の対応待ちの点数を今の時刻で保存する
+// 保存できたときは新しい点数と true、できなかったときは false を返す
 func (r *RecalcOpenScores) refreshOpen(ctx context.Context, ticket entity.Ticket, byID map[string]entity.Customer, now time.Time) (int, bool) {
 	customer, ok := byID[ticket.CustomerID]
 	if !ok {
@@ -106,15 +115,19 @@ func (r *RecalcOpenScores) refreshOpen(ctx context.Context, ticket entity.Ticket
 		log.Printf("対応待ちの点数を保存できませんでした。id=%s: %v", ticket.ID, err)
 		return 0, false
 	}
+	//保存のあいだに対応中や完了になったチケットは、待ち順の点数を直さない
 	if !saved {
 		return 0, false
 	}
 	_, _, overdueMinutes, overdue := rule.SLAProgress(ticket.CreatedAt, now, customer.SLAMinutes, false)
+	//初めて約束時間を過ぎたときだけ知らせる
+	//すでに知らせたチケットは、SlaNotifiedAt が入っている
 	if overdue && ticket.SlaNotifiedAt.IsZero() {
 		marked, err := r.tickets.MarkSLANotified(ctx, ticket.ID, now)
 		if err != nil {
 			log.Printf("約束時間を過ぎた印を付けられませんでした。id=%s: %v", ticket.ID, err)
 		} else if marked {
+			//印を付けられたときだけ知らせる。同時に別の処理が先に付けたときは送らない
 			publish(r.notices, true, ticket.CreatedBy, map[string]any{
 				"type":            "sla_overdue",
 				"ticket_id":       ticket.ID,

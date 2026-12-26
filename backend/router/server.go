@@ -11,6 +11,7 @@ import (
 	"escalator/websocket"
 )
 
+// サーバを組み立てるときに渡す設定と共通処理
 type Server struct {
 	Origin       string
 	Process      context.Context
@@ -21,6 +22,7 @@ type Server struct {
 	CSRFCookie   string
 }
 
+// 各窓口の処理。経路へ載せるためにまとめて渡す
 type APIs struct {
 	Health       *controller.HealthAPI
 	Auth         *controller.AuthAPI
@@ -36,15 +38,18 @@ type APIs struct {
 	Notices      *websocket.Hub
 }
 
-//Echoを作り、共通処理と経路を載せる
+// Echoを作り、共通処理と経路を載せる
+// 共通処理は、どの操作でも同じ順で通る
 func New(server Server, api APIs) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
+	//先に操作の番号を付ける。あとのログがこの番号を使う
 	e.Use(middleware.RequestID())
 	e.Use(middleware.RememberClientIP())
 	e.Use(middleware.RememberProcess(server.Process))
 	e.Use(middleware.AccessLog(server.Tokens, server.Records))
+	//途中で落ちても、画面には短い説明だけを返す
 	e.Use(middleware.Recover())
 	e.Use(middleware.AllowOrigin(server.Origin))
 	Health(e, api.Health)

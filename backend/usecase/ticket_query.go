@@ -11,8 +11,10 @@ import (
 	"escalator/rule"
 )
 
+// 申請者の自分の起票1件の形。中身は output と同じ
 type MyTicket = output.MyTicket
 
+// 申請者に、自分の起票を返す操作
 type ListMyTickets struct {
 	tickets   port.TicketRepository
 	customers port.CustomerRepository
@@ -20,6 +22,7 @@ type ListMyTickets struct {
 	current   *CurrentUser
 }
 
+// 自分の起票を集めるのに必要な保存先を渡して作る
 func NewListMyTickets(tickets port.TicketRepository, customers port.CustomerRepository, users port.UserRepository, current *CurrentUser) *ListMyTickets {
 	return &ListMyTickets{tickets: tickets, customers: customers, users: users, current: current}
 }
@@ -53,6 +56,7 @@ func (l *ListMyTickets) Execute(ctx context.Context, authorization string) ([]My
 	mine := make([]MyTicket, 0, len(tickets))
 	for _, ticket := range tickets {
 		customer := byCustomer[ticket.CustomerID]
+		//担当が付いたあとは、超過としては扱わない
 		_, remaining, overdueMinutes, overdue := rule.SLAProgress(ticket.CreatedAt, now, customer.SLAMinutes, ticket.AssigneeID != "")
 		if remaining < 0 {
 			remaining = 0
@@ -72,6 +76,8 @@ func (l *ListMyTickets) Execute(ctx context.Context, authorization string) ([]My
 	return mine, nil
 }
 
+// チケットの担当者番号を、重複なく集める
+// まだ担当が付いていないチケットは入れない
 func assigneeIDs(tickets []entity.Ticket) []string {
 	seen := make(map[string]struct{}, len(tickets))
 	ids := make([]string, 0, len(tickets))
@@ -88,12 +94,16 @@ func assigneeIDs(tickets []entity.Ticket) []string {
 	return ids
 }
 
+// 緊急度の変更履歴1件の形。中身は output と同じ
 type SeverityChange = output.SeverityChange
 
+// 対応メモ1件の形。中身は output と同じ
 type WorkNote = output.WorkNote
 
+// チケット詳細の形。中身は output と同じ
 type TicketDetail = output.TicketDetail
 
+// 見られる人に、チケットの詳細を返す操作
 type ShowTicket struct {
 	tickets   port.TicketRepository
 	customers port.CustomerRepository
@@ -101,6 +111,7 @@ type ShowTicket struct {
 	current   *CurrentUser
 }
 
+// 詳細を集めるのに必要な保存先を渡して作る
 func NewShowTicket(tickets port.TicketRepository, customers port.CustomerRepository, users port.UserRepository, current *CurrentUser) *ShowTicket {
 	return &ShowTicket{tickets: tickets, customers: customers, users: users, current: current}
 }
@@ -119,6 +130,8 @@ func (s *ShowTicket) Execute(ctx context.Context, authorization, ticketID string
 		return TicketDetail{}, asRule(err)
 	}
 	customer, err := s.customers.FindByID(ctx, ticket.CustomerID)
+	//顧客が見つからないときは、名前とプランを空のまま詳細を返す
+	//それ以外の保存先の失敗だけ、ここで止める
 	if err != nil && !errors.Is(err, port.ErrCustomerNotFound) {
 		return TicketDetail{}, asRule(err)
 	}
@@ -163,6 +176,7 @@ func (s *ShowTicket) Execute(ctx context.Context, authorization, ticketID string
 	}, nil
 }
 
+// 詳細に出す名前を取るための番号を、重複なく集める
 func detailNameIDs(assigneeID string, changes []entity.SeverityChange, notes []entity.WorkNote) []string {
 	seen := make(map[string]struct{}, len(changes)+len(notes)+1)
 	ids := make([]string, 0, len(changes)+len(notes)+1)
@@ -193,8 +207,10 @@ func detailNameIDs(assigneeID string, changes []entity.SeverityChange, notes []e
 	return ids
 }
 
+// 検索結果1件の形。中身は output と同じ
 type FoundTicket = output.FoundTicket
 
+// 管理者に、条件に合うチケットを返す操作
 type SearchTickets struct {
 	tickets   port.TicketRepository
 	customers port.CustomerRepository
@@ -202,11 +218,13 @@ type SearchTickets struct {
 	current   *CurrentUser
 }
 
+// 検索に必要な保存先を渡して作る
 func NewSearchTickets(tickets port.TicketRepository, customers port.CustomerRepository, users port.UserRepository, current *CurrentUser) *SearchTickets {
 	return &SearchTickets{tickets: tickets, customers: customers, users: users, current: current}
 }
 
 // 管理者に、条件に合うチケットを更新が新しい順で返す
+// 状態、緊急度、顧客、担当者が空や0なら、その条件では絞らない
 func (s *SearchTickets) Execute(ctx context.Context, authorization, status string, severity int, customerID, assigneeID string) ([]FoundTicket, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {

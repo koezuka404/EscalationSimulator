@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// 開発中か本番か。既定値と、本番だけで必須の設定が変わる
 type Environment string
 
 const (
@@ -17,38 +18,61 @@ const (
 	EnvironmentProduction  Environment = "production"
 )
 
+// 起動時に読む設定。環境変数から作り、足りない値は既定値で埋める
 type Config struct {
 	Environment Environment
-	HTTPPort    int
+	//画面から呼び出す入口のポート
+	HTTPPort int
 
+	//データベースの接続先
 	DatabaseURL string
-	RedisURL    string
+	//待ち順の保存先
+	RedisURL string
 
-	JWTSecret       string
-	JWTIssuer       string
-	JWTAudience     string
-	AccessTokenTTL  time.Duration
+	//ログイン用トークンの署名に使う秘密
+	JWTSecret string
+	//トークンの発行元の名前
+	JWTIssuer string
+	//トークンの宛先の名前
+	JWTAudience string
+	//ログイン用トークンが使える時間
+	AccessTokenTTL time.Duration
+	//再ログインできる時間。ログイン用トークンより長くする
 	RefreshTokenTTL time.Duration
 
-	BcryptCost             int
-	CookieSecure           bool
+	//パスワードをハッシュにする強さ
+	BcryptCost int
+	//Cookie を HTTPS のときだけ送るか。本番では true
+	CookieSecure bool
+	//再ログイン用 Cookie の名前
 	RefreshTokenCookieName string
-	CSRFTokenCookieName    string
+	//操作確認用 Cookie の名前
+	CSRFTokenCookieName string
 
-	LoginMaxFailures         int
-	LoginLock                time.Duration
-	PriorityRecalc           time.Duration
-	AgentDisconnectGrace     time.Duration
-	CORSAllowedOrigin        string
+	//ログイン失敗を何回まで許すか
+	LoginMaxFailures int
+	//失敗が続いたあと、ログインを止めておく時間
+	LoginLock time.Duration
+	//待ち順の点数をやり直す間隔
+	PriorityRecalc time.Duration
+	//担当者の接続が切れてから、担当を外すまでの待ち時間
+	AgentDisconnectGrace time.Duration
+	//許可する画面のアドレス
+	CORSAllowedOrigin string
+	//画面へ知らせを渡す名前の先頭
 	RedisPubSubChannelPrefix string
-	SampleUserPassword       string
-	SeedSampleData           bool
+	//サンプル利用者のパスワード。空なら利用者は入れない
+	SampleUserPassword string
+	//起動時にサンプルの顧客と利用者を入れるか
+	SeedSampleData bool
 }
 
+// 環境変数から設定を読む
 func Load() (*Config, error) {
 	return LoadFromEnv(os.Getenv)
 }
 
+// 渡した読み方で設定を作る。テストでは環境変数の代わりに使う
 func LoadFromEnv(getenv func(string) string) (*Config, error) {
 	environment, err := parseEnvironment(valueOrDefault(getenv("APP_ENV"), "development"))
 	if err != nil {
@@ -83,17 +107,19 @@ func LoadFromEnv(getenv func(string) string) (*Config, error) {
 		SeedSampleData:           boolValue(getenv("SEED_SAMPLE_DATA"), environment != EnvironmentProduction),
 	}
 
+	//範囲外や不足があれば、起動しない
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return cfg, nil
 }
 
-//再ログイン用の印を残す秒数
+// 再ログイン用の印を残す秒数。Cookie の期限に使う
 func (c Config) RefreshTokenMaxAge() int {
 	return int(c.RefreshTokenTTL.Seconds())
 }
 
+// 設定が使える値かを確かめる。見つかった不足はまとめて返す
 func (c Config) Validate() error {
 	var errs []error
 
@@ -161,6 +187,7 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
+// 画面のアドレスが http または https で始まり、本番では https かを確かめる
 func validateOrigin(environment Environment, origin string) error {
 	parsed, err := url.Parse(origin)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -172,6 +199,8 @@ func validateOrigin(environment Environment, origin string) error {
 	return nil
 }
 
+// 再ログインできる時間を決める
+// 分の指定があればそれを使い、無ければ日の指定、どちらも無ければ環境ごとの既定値
 func resolveRefreshTokenTTL(environment Environment, getenv func(string) string) time.Duration {
 	if raw := strings.TrimSpace(getenv("REFRESH_TOKEN_TTL_MINUTES")); raw != "" {
 		return time.Duration(intValue(raw, -1)) * time.Minute
@@ -185,6 +214,8 @@ func resolveRefreshTokenTTL(environment Environment, getenv func(string) string)
 	return 30 * time.Minute
 }
 
+// ログインを止めておく秒数を決める
+// 指定が無ければ、本番は1時間、開発中は15分
 func resolveLoginLockSeconds(environment Environment, getenv func(string) string) int {
 	if raw := strings.TrimSpace(getenv("LOGIN_LOCK_SECONDS")); raw != "" {
 		return intValue(raw, -1)
@@ -195,6 +226,7 @@ func resolveLoginLockSeconds(environment Environment, getenv func(string) string
 	return 900
 }
 
+// development か production だけを受け付ける
 func parseEnvironment(raw string) (Environment, error) {
 	switch Environment(strings.ToLower(strings.TrimSpace(raw))) {
 	case EnvironmentDevelopment:
@@ -206,6 +238,7 @@ func parseEnvironment(raw string) (Environment, error) {
 	}
 }
 
+// 空なら既定値を使う
 func valueOrDefault(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback
@@ -213,6 +246,7 @@ func valueOrDefault(value, fallback string) string {
 	return strings.TrimSpace(value)
 }
 
+// 数字として読めなければ -1 を返す。あとで Validate が範囲外として止める
 func intValue(raw string, fallback int) int {
 	if strings.TrimSpace(raw) == "" {
 		return fallback
@@ -224,6 +258,7 @@ func intValue(raw string, fallback int) int {
 	return value
 }
 
+// true や false として読めなければ既定値を使う
 func boolValue(raw string, fallback bool) bool {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "":

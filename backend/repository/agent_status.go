@@ -20,7 +20,8 @@ func NewAgentStatusRepository(db *gorm.DB) port.AgentStatusRepository {
 	return &agentStatusRepository{db: db}
 }
 
-//担当者を待機中にする対応中のチケットがあるときは変えない
+// 担当者を待機中にする対応中のチケットがあるときは変えない
+// 稼働の行が無ければ先に作り、行をロックしてから対応中の有無を見る
 func (r *agentStatusRepository) GoAvailable(ctx context.Context, agentID string, now time.Time) error {
 	return inTx(r.db, ctx, func(tx *gorm.DB) error {
 		if err := ensureAgentAvailable(tx, agentID); err != nil {
@@ -35,13 +36,15 @@ func (r *agentStatusRepository) GoAvailable(ctx context.Context, agentID string,
 			return err
 		}
 		if working > 0 {
+			//持っているチケットを残したまま待機中にはできない
 			return port.ErrCannotBecomeAvailable
 		}
 		return setAgentStatus(tx, agentID, entity.AgentAvailable, now)
 	})
 }
 
-//担当者を離席にし、対応中のチケットを待ちに戻す
+// 担当者を離席にし、対応中のチケットを待ちに戻す
+// 戻したチケットの一覧を返す。待ち順へ戻す点数は scoreOf で決める
 func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, now time.Time, scoreOf func(entity.Ticket) (int, error)) ([]entity.Ticket, error) {
 	released, err := inTxResult(r.db, ctx, func(tx *gorm.DB) ([]entity.Ticket, error) {
 		if err := ensureAgentAvailable(tx, agentID); err != nil {
@@ -53,10 +56,12 @@ func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, n
 		var released []entity.Ticket
 		for {
 			var row ticketRow
+			//対応中のチケットを1件ずつロックして取り出す
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 				Where("assignee_id = ? AND status = ?", agentID, string(entity.TicketInProgress)).
 				First(&row).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
+				//もう対応中が無ければ、待ち戻しは終わり
 				break
 			}
 			if err != nil {
@@ -77,6 +82,7 @@ func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, n
 				return nil, result.Error
 			}
 			if result.RowsAffected == 0 {
+				//ロックしたあとに、別の処理が先に状態を変えた。次の1件を探す
 				continue
 			}
 			if err := tx.First(&row, "id = ?", row.ID).Error; err != nil {
@@ -93,12 +99,13 @@ func (r *agentStatusRepository) GoOffline(ctx context.Context, agentID string, n
 		return nil, err
 	}
 	if released == nil {
+		//戻すチケットが無くても、空の一覧を返す。nil だと呼び出し側が扱いづらい
 		released = []entity.Ticket{}
 	}
 	return released, nil
 }
 
-//担当者の稼働を返す
+// 担当者の稼働を返す
 func (r *agentStatusRepository) List(ctx context.Context) ([]port.AgentStatusView, error) {
 	var rows []agentStatusRow
 	if err := r.db.WithContext(ctx).Find(&rows).Error; err != nil {
@@ -111,12 +118,15 @@ func (r *agentStatusRepository) List(ctx context.Context) ([]port.AgentStatusVie
 	return statuses, nil
 }
 
+// 担当者の稼働の行をロックして読む
+// 同時に待機や離席や引き取りが走っても、この行の確定を待つ
 func lockAgentStatus(tx *gorm.DB, agentID string) (agentStatusRow, error) {
 	var status agentStatusRow
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&status, "user_id = ?", agentID).Error
 	return status, err
 }
 
+// 担当者の稼働と、その時刻を保存する
 func setAgentStatus(tx *gorm.DB, agentID string, status entity.AgentAvailability, now time.Time) error {
 	return tx.Model(&agentStatusRow{}).Where("user_id = ?", agentID).Updates(map[string]any{
 		"status":     string(status),

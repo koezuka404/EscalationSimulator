@@ -11,8 +11,10 @@ import (
 	"escalator/rule"
 )
 
+// 画面へ返す現場の数字。中身は output と同じ
 type Dashboard = output.Dashboard
 
+// 管理者に現場の数字を返す操作
 type ShowDashboard struct {
 	tickets   port.TicketRepository
 	customers port.CustomerRepository
@@ -20,11 +22,13 @@ type ShowDashboard struct {
 	current   *CurrentUser
 }
 
+// 数字を集めるのに必要な保存先と、今の利用者の確認を渡して作る
 func NewShowDashboard(tickets port.TicketRepository, customers port.CustomerRepository, statuses port.AgentStatusRepository, current *CurrentUser) *ShowDashboard {
 	return &ShowDashboard{tickets: tickets, customers: customers, statuses: statuses, current: current}
 }
 
 // 管理者に、現場の数字を返す
+// 管理者でなければ、数字は返さない
 func (s *ShowDashboard) Execute(ctx context.Context, authorization string) (Dashboard, error) {
 	actor, err := s.current.Execute(ctx, authorization)
 	if err != nil {
@@ -39,6 +43,7 @@ func (s *ShowDashboard) Execute(ctx context.Context, authorization string) (Dash
 // 待ち、対応中、平均時間、約束時間オーバー、担当者の空きをまとめる
 func (s *ShowDashboard) Collect(ctx context.Context) (Dashboard, error) {
 	now := time.Now()
+	//平均時間と、24時間以内の超過は、この時刻以降を対象にする
 	since := now.Add(-24 * time.Hour)
 	tickets, err := s.tickets.ListForDashboard(ctx, since)
 	if err != nil {
@@ -71,9 +76,11 @@ func (s *ShowDashboard) Collect(ctx context.Context) (Dashboard, error) {
 		case entity.TicketInProgress:
 			numbers.InProgressCount++
 		}
+		//完了していて、完了が直近24時間以内、担当が付いてから完了までの時間を平均に使う
 		if !ticket.ClosedAt.IsZero() && !ticket.ClosedAt.Before(since) && !ticket.ClaimedAt.IsZero() && !ticket.ClosedAt.Before(ticket.ClaimedAt) {
 			handle = append(handle, elapsedMinutes(ticket.ClaimedAt, ticket.ClosedAt))
 		}
+		//初めて担当が付いたのが直近24時間以内で、作った時刻より後なら、初回対応の平均に使う
 		if !ticket.FirstClaimedAt.IsZero() && !ticket.FirstClaimedAt.Before(since) && !ticket.FirstClaimedAt.Before(ticket.CreatedAt) {
 			firstResponse = append(firstResponse, elapsedMinutes(ticket.CreatedAt, ticket.FirstClaimedAt))
 		}
@@ -97,6 +104,7 @@ func (s *ShowDashboard) Collect(ctx context.Context) (Dashboard, error) {
 }
 
 // 管理者の画面へ、現場の数字を届ける
+// まとめられなかったときは、知らせを送らずに記録だけ残す
 func (s *ShowDashboard) Publish(ctx context.Context, notices Notifier) {
 	numbers, err := s.Collect(ctx)
 	if err != nil {
@@ -106,6 +114,8 @@ func (s *ShowDashboard) Publish(ctx context.Context, notices Notifier) {
 	publishAdmins(notices, output.DashboardMessage(numbers))
 }
 
+// 2つの時刻のあいだの分数を返す
+// 終わりが始まりより前なら0
 func elapsedMinutes(from, to time.Time) int {
 	minutes := int(to.Sub(from).Minutes())
 	if minutes < 0 {
@@ -114,6 +124,8 @@ func elapsedMinutes(from, to time.Time) int {
 	return minutes
 }
 
+// 分数の平均を返す
+// 件数が0なら0
 func averageMinutes(samples []int) int {
 	if len(samples) == 0 {
 		return 0

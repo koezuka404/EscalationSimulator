@@ -7,8 +7,14 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
+// 回数制限の記録を置く Redis のキーの先頭
+// このあとに、接続元や利用者など数える単位の名前が続く
 const limitKeyPrefix = "limit:"
 
+// 残回数を1つ減らし、受け付けてよいかを返す手順
+// キーごとに「今の残り」と「最後に数えた時刻」を持つ
+// 時間が経つと残りが戻り、上限を超えては増えない
+// 戻り値は 1 なら受け付ける、0 なら今は受け付けない
 const takeScript = `
 local capacity = tonumber(ARGV[1])
 local refill = tonumber(ARGV[2])
@@ -42,17 +48,23 @@ redis.call("EXPIRE", KEYS[1], ttl)
 return allowed
 `
 
+// 回数制限の保存先への接続を持つ
 type Gate struct {
 	client *goredis.Client
 }
 
-//回数制限の保存先を、待ち順と同じ接続にする
+// 回数制限の保存先を、待ち順と同じ接続にする
+// Redis への接続を増やさず、待ち順と同じ TicketOrder を使う
 func NewGate(order *TicketOrder) *Gate {
 	return &Gate{client: order.client}
 }
 
-//残回数を1つ減らし、残っていれば受け付ける
+// 残回数を1つ減らし、残っていれば受け付ける
+// key は数える単位。capacity は持てる回数の上限。perSecond は1秒あたり戻る回数
+// 受け付けてよければ true、今は受け付けなければ false を返す
+// 保存先の失敗はエラーとして返す
 func (g *Gate) Take(ctx context.Context, key string, capacity int, perSecond float64) (bool, error) {
+	//Lua の中で残りを戻してから1つ減らす。複数サーバーから同時に来ても数がずれない
 	result, err := g.client.Eval(ctx, takeScript, []string{limitKeyPrefix + key}, capacity, perSecond, time.Now().UnixMilli()).Int()
 	if err != nil {
 		return false, err

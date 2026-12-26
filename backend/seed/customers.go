@@ -8,7 +8,8 @@ import (
 	"escalator/rule"
 )
 
-//顧客が1件も無いときだけ、サンプルの顧客を登録する
+// 顧客が1件も無いときだけ、サンプルの顧客を登録する
+// 1件でもあれば、手で入れたデータを残すために何もしない
 func SeedCustomersIfEmpty(ctx context.Context, repo port.CustomerRepository) error {
 	customers, err := repo.List(ctx)
 	if err != nil {
@@ -27,6 +28,7 @@ func SeedCustomersIfEmpty(ctx context.Context, repo port.CustomerRepository) err
 		{name: "サンプル Enterprise", plan: entity.PlanEnterprise},
 	}
 	for _, sample := range samples {
+		//目標時間はプランごとの初期値を使う
 		slaMinutes, err := rule.DefaultSLAMinutes(sample.plan)
 		if err != nil {
 			return err

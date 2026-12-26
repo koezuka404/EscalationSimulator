@@ -2,12 +2,14 @@ package rule
 
 import "errors"
 
+// 画面にそのまま出す失敗の文。controller はこれを見てHTTPの状態を決める
 var (
-	ErrInvalidUserName        = errors.New("名前は1文字以上、50文字以内で入力してください")
-	ErrInvalidEmail           = errors.New("メールアドレスの形が違います。name@example.com のように入力してください")
-	ErrInvalidPassword        = errors.New("パスワードは8文字以上15文字以内にして、英字と数字をそれぞれ1文字以上入れてください")
-	ErrEmailTaken             = errors.New("このメールアドレスはすでに使われています。別のメールアドレスを入力してください")
-	ErrUserNotFound           = errors.New("利用者が見つかりませんでした")
+	ErrInvalidUserName = errors.New("名前は1文字以上、50文字以内で入力してください")
+	ErrInvalidEmail    = errors.New("メールアドレスの形が違います。name@example.com のように入力してください")
+	ErrInvalidPassword = errors.New("パスワードは8文字以上15文字以内にして、英字と数字をそれぞれ1文字以上入れてください")
+	ErrEmailTaken      = errors.New("このメールアドレスはすでに使われています。別のメールアドレスを入力してください")
+	ErrUserNotFound    = errors.New("利用者が見つかりませんでした")
+	//メールとパスワードのどちらが違うかは出さない
 	ErrLoginFailed            = errors.New("メールアドレスまたはパスワードが違います")
 	ErrLoginLocked            = errors.New("ログインの失敗が続いたため、しばらくログインできません。時間をおいてもう一度試してください")
 	ErrInvalidRefresh         = errors.New("ログインの期限が切れています。もう一度ログインしてください")
@@ -53,14 +55,15 @@ var (
 	ErrSeverityRaise         = errors.New("緊急度を上げられるのは、自分の対応中のチケットだけです")
 	ErrReleaseForbidden      = errors.New("担当を外せるのは管理者だけです")
 	ErrMyTicketsForbidden    = errors.New("自分のチケットを見られるのは申請者だけです")
-	ErrTicketHidden          = errors.New("このチケットを見られるのは、担当した人と管理者だけです")
-	ErrInvalidWorkNote       = errors.New("対応メモは1文字以上、5000文字以内で入力してください")
-	ErrWorkNoteRole          = errors.New("対応メモを書けるのは担当者と管理者だけです")
-	ErrWorkNoteAgent         = errors.New("対応メモを書けるのは、自分の対応中のチケットだけです")
-	ErrWorkNoteClosed        = errors.New("完了したチケットには対応メモを書けません")
-	ErrInvalidTicketStatus   = errors.New("状態は対応待ち、対応中、完了のどれかを選んでください")
-	ErrInvalidSeverity       = errors.New("緊急度は1、2、3、4のどれかを選んでください")
-	ErrInvalidPlanScore      = errors.New("プランの点数は1、2、3のどれかにしてください")
+	//担当していないチケットは、あること自体を知らせない場合と分けて返す
+	ErrTicketHidden        = errors.New("このチケットを見られるのは、担当した人と管理者だけです")
+	ErrInvalidWorkNote     = errors.New("対応メモは1文字以上、5000文字以内で入力してください")
+	ErrWorkNoteRole        = errors.New("対応メモを書けるのは担当者と管理者だけです")
+	ErrWorkNoteAgent       = errors.New("対応メモを書けるのは、自分の対応中のチケットだけです")
+	ErrWorkNoteClosed      = errors.New("完了したチケットには対応メモを書けません")
+	ErrInvalidTicketStatus = errors.New("状態は対応待ち、対応中、完了のどれかを選んでください")
+	ErrInvalidSeverity     = errors.New("緊急度は1、2、3、4のどれかを選んでください")
+	ErrInvalidPlanScore    = errors.New("プランの点数は1、2、3のどれかにしてください")
 
 	ErrDemoRunning             = errors.New("デモはすでに実行中です")
 	ErrDemoNotRunning          = errors.New("実行中のデモはありません")

@@ -8,7 +8,8 @@ import (
 	"gorm.io/gorm"
 )
 
-//データベースへ接続する
+// データベースへ接続する
+// 接続できても、実際に使える状態かは続けて確かめる
 func Open(databaseURL string) (*gorm.DB, error) {
 	conn, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
 	if err != nil {
@@ -20,7 +21,8 @@ func Open(databaseURL string) (*gorm.DB, error) {
 	return conn, nil
 }
 
-//データベースとの接続を切る
+// データベースとの接続を切る
+// 接続が無い、または取り出せないときは何もしない
 func Close(conn *gorm.DB) {
 	if conn == nil {
 		return
@@ -32,6 +34,7 @@ func Close(conn *gorm.DB) {
 	sqlDB.Close()
 }
 
+// 健康確認からデータベースへ届くかを見る道具
 type Probe struct {
 	conn *gorm.DB
 }
@@ -40,7 +43,7 @@ func NewProbe(conn *gorm.DB) Probe {
 	return Probe{conn: conn}
 }
 
-//データベースが応答するか確かめる
+// データベースが応答するか確かめる
 func (p Probe) Ping(ctx context.Context) error {
 	sqlDB, err := p.conn.DB()
 	if err != nil {

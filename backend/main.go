@@ -25,6 +25,8 @@ import (
 	"escalator/websocket"
 )
 
+// アプリを起動する
+// 失敗したときは理由を出して、終了コード 1 で終わる
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "アプリケーションを終了します: %v\n", err)
@@ -32,12 +34,14 @@ func main() {
 	}
 }
 
+// 設定を読み、保存先へつなぎ、画面と定期処理を始めて、停止の合図まで待つ
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("設定を読み込めませんでした: %w", err)
 	}
 
+	//Ctrl+C や停止の合図が来たら、ctx が終わる
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -57,6 +61,7 @@ func run() error {
 	users := repository.NewUserRepository(conn)
 	sessions := repository.NewSessionRepository(conn)
 	customers := repository.NewCustomerRepository(conn)
+	//見本のデータを入れる設定のときだけ、起動時に顧客と利用者を用意する
 	if cfg.SeedSampleData {
 		if err := seed.Run(ctx, customers, users, cfg.SampleUserPassword, passwords); err != nil {
 			return err
@@ -101,6 +106,7 @@ func run() error {
 		Notices:      notices,
 	})
 
+	//前回のデモを止め、点数のやり直しと、切れた担当者の確認を始める
 	waitJobs, err := job.Start(ctx, demo, job.NewRecalcPriority(scores, dashboard, shared, order, cfg.PriorityRecalc), job.NewReleaseDisconnectedAgent(usecase.NewReleaseDisconnectedAgents(users, customers, statuses, order, notices, shared, cfg.AgentDisconnectGrace, audit), cfg.PriorityRecalc))
 	if err != nil {
 		return err
@@ -119,6 +125,7 @@ func run() error {
 	serverErr := make(chan error, 1)
 	go func() {
 		err := e.Start(fmt.Sprintf(":%d", cfg.HTTPPort))
+		//停止のときに出る ErrServerClosed は失敗ではない
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- fmt.Errorf("サーバーを起動できませんでした: %w", err)
 		}
@@ -133,6 +140,7 @@ func run() error {
 	case <-ctx.Done():
 	}
 
+	//受け付け中の処理が終わるのを、最大5秒待つ
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err = e.Shutdown(shutdownCtx)

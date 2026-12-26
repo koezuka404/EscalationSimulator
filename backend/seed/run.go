@@ -7,7 +7,8 @@ import (
 	"escalator/port"
 )
 
-//サンプルの顧客と利用者を入れる
+// サンプルの顧客と利用者を入れる
+// すでにデータがあるときは、それぞれの処理が何もしない
 func Run(ctx context.Context, customers port.CustomerRepository, users port.UserRepository, password string, passwords port.PasswordHasher) error {
 	if err := SeedCustomersIfEmpty(ctx, customers); err != nil {
 		return fmt.Errorf("サンプルの顧客を登録できませんでした: %w", err)

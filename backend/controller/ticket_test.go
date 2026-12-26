@@ -55,13 +55,16 @@ func TestTicketListMineReturnsMyTickets(t *testing.T) {
 
 func TestTicketShowReturnsTheDetail(t *testing.T) {
 	created := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
+	claimed := created.Add(30 * time.Minute)
+	closed := created.Add(time.Hour)
 	noted := created.Add(time.Minute)
 	changed := created.Add(2 * time.Minute)
 	show := &ticketDetail{detail: output.TicketDetail{
 		Ticket: entity.Ticket{
 			ID: "ticket-1", CustomerID: "customer-1", Title: "障害", Description: "詳細",
-			Severity: 2, Category: entity.CategoryIncident, Status: entity.TicketInProgress,
+			Severity: 2, Category: entity.CategoryIncident, Status: entity.TicketClosed,
 			AssigneeID: "agent-1", PriorityScore: 2_010_299, CreatedAt: created,
+			ClaimedAt: claimed, ClosedAt: closed, CloseComment: "直した",
 		},
 		CustomerName: "サンプル",
 		Plan:         entity.PlanPro,
@@ -77,8 +80,9 @@ func TestTicketShowReturnsTheDetail(t *testing.T) {
 	body := responseTicketDetail(t, rec)
 	want := ticketDetailJSON{
 		ID: "ticket-1", Title: "障害", Description: "詳細", Severity: 2, Category: "incident",
-		CustomerID: "customer-1", CustomerName: "サンプル", Plan: "pro", Status: "in_progress",
+		CustomerID: "customer-1", CustomerName: "サンプル", Plan: "pro", Status: "closed",
 		AssigneeID: "agent-1", AssigneeName: "担当者", PriorityScore: 2_010_299, CreatedAt: created,
+		ClaimedAt: &claimed, ClosedAt: &closed, CloseComment: "直した",
 		WorkNotes: []workNoteJSON{{
 			ID: "note-1", Body: "確認した", AuthorName: "担当者", CreatedAt: noted,
 		}},
