@@ -27,6 +27,14 @@ func NewAccessTokens(secret []byte, issuer, audience string, ttl time.Duration) 
 	return &AccessTokens{secret: secret, issuer: issuer, audience: audience, ttl: ttl}
 }
 
+// ログイン用トークンに署名する処理。通常は HS256 を使う
+var signToken = func(claims accessClaims, secret []byte) (string, error) {
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
+}
+
+// 推測しにくい値を作る処理。通常は暗号用の乱数を使う
+var readRandom = rand.Read
+
 // トークンの中に入れる項目
 type accessClaims struct {
 	//認証の版。利用者の版と違えば、古いログインとして扱う
@@ -48,7 +56,7 @@ func (t *AccessTokens) Issue(userID string, authVersion int, now time.Time) (str
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 		},
 	}
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(t.secret)
+	signed, err := signToken(claims, t.secret)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -59,18 +67,21 @@ func (t *AccessTokens) Issue(userID string, authVersion int, now time.Time) (str
 // 署名、発行者、相手、期限、方式のどれかが違えば失敗する
 func (t *AccessTokens) Parse(raw string) (string, int, error) {
 	claims := &accessClaims{}
-	parsed, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
-		//想定している署名方式以外は受け付けない
-		if token.Method != jwt.SigningMethodHS256 {
-			return nil, errors.New("署名の方式が違います")
-		}
-		return t.secret, nil
-	}, jwt.WithIssuer(t.issuer), jwt.WithAudience(t.audience), jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
+	parsed, err := jwt.ParseWithClaims(raw, claims, t.keyFor, jwt.WithIssuer(t.issuer), jwt.WithAudience(t.audience), jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	//読めない、期限切れ、利用者IDが空、のどれでも失敗にする
 	if err != nil || parsed == nil || !parsed.Valid || claims.Subject == "" {
 		return "", 0, err
 	}
 	return claims.Subject, claims.Ver, nil
+}
+
+// 署名の確認に使う秘密を返す
+// 想定している署名方式以外は受け付けない
+func (t *AccessTokens) keyFor(token *jwt.Token) (any, error) {
+	if token.Method != jwt.SigningMethodHS256 {
+		return nil, errors.New("署名の方式が違います")
+	}
+	return t.secret, nil
 }
 
 // 再ログイン用の印を作る道具
@@ -81,7 +92,7 @@ type Secrets struct{}
 func (Secrets) New() (raw, hash string, err error) {
 	//推測しにくい32バイトを作る
 	buf := make([]byte, 32)
-	if _, err = rand.Read(buf); err != nil {
+	if _, err = readRandom(buf); err != nil {
 		return "", "", err
 	}
 	//URLやCookieに載せやすい文字にする
