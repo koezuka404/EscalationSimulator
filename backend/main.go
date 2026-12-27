@@ -25,6 +25,17 @@ import (
 	"escalator/websocket"
 )
 
+// 見本データを入れる処理。通常は seed.Run を使う
+var runSeed = seed.Run
+
+// 定期処理を始める処理。通常は job.Start を使う
+var startJobs = startBackgroundJobs
+
+// 前回のデモを止め、点数のやり直しと担当者の確認を始める
+func startBackgroundJobs(ctx context.Context, demo *usecase.RunDemo, recalc *job.RecalcPriority, release *job.ReleaseDisconnectedAgent) (func(), error) {
+	return job.Start(ctx, demo, recalc, release)
+}
+
 // アプリを起動する
 // 失敗したときは理由を出して、終了コード 1 で終わる
 func main() {
@@ -63,7 +74,7 @@ func run() error {
 	customers := repository.NewCustomerRepository(conn)
 	//見本のデータを入れる設定のときだけ、起動時に顧客と利用者を用意する
 	if cfg.SeedSampleData {
-		if err := seed.Run(ctx, customers, users, cfg.SampleUserPassword, passwords); err != nil {
+		if err := runSeed(ctx, customers, users, cfg.SampleUserPassword, passwords); err != nil {
 			return err
 		}
 	}
@@ -107,7 +118,7 @@ func run() error {
 	})
 
 	//前回のデモを止め、点数のやり直しと、切れた担当者の確認を始める
-	waitJobs, err := job.Start(ctx, demo, job.NewRecalcPriority(scores, dashboard, shared, order, cfg.PriorityRecalc), job.NewReleaseDisconnectedAgent(usecase.NewReleaseDisconnectedAgents(users, customers, statuses, order, notices, shared, cfg.AgentDisconnectGrace, audit), cfg.PriorityRecalc))
+	waitJobs, err := startJobs(ctx, demo, job.NewRecalcPriority(scores, dashboard, shared, order, cfg.PriorityRecalc), job.NewReleaseDisconnectedAgent(usecase.NewReleaseDisconnectedAgents(users, customers, statuses, order, notices, shared, cfg.AgentDisconnectGrace, audit), cfg.PriorityRecalc))
 	if err != nil {
 		return err
 	}
