@@ -8,10 +8,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// データベースを開く処理。通常は GORM を使う
+var openGorm = gorm.Open
+
 // データベースへ接続する
 // 接続できても、実際に使える状態かは続けて確かめる
 func Open(databaseURL string) (*gorm.DB, error) {
-	conn, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
+	conn, err := openGorm(postgres.Open(databaseURL), &gorm.Config{})
 	if err != nil {
 		return nil, fmt.Errorf("データベースに接続できませんでした: %w", err)
 	}
